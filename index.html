@@ -29,6 +29,7 @@
     // [01] UTILIDADES DE FECHAS (DD/MM/AAAA), MONEDAS, ORDENAMIENTO Y SANITIZACIÓN
     const TZ_CR = 'America/Costa_Rica';
     const DEMO_PHONE_CR = '88484955';
+    const APP_VERSION = 'v2.4';
     let _fmtDate = null, _fmtTime = null, _todayCache = { t: 0, v: '' };
 
     function getTodayISO() {
@@ -139,7 +140,29 @@
     function thSort(tableKey, colKey, label, right = false) {
       const cur = ui.sort?.[tableKey];
       const arrow = cur?.key === colKey ? (cur.dir === 'desc' ? ' ▼' : ' ▲') : ' ⇅';
-      return `<th class="px-4 py-3 ${right ? 'text-right' : ''}"><button type="button" data-act="sort-col" data-tbl="${tableKey}" data-col="${colKey}" class="inline-flex items-center gap-1 hover:text-emerald-300 uppercase tracking-wider font-extrabold">${label}<span class="text-[9px] opacity-80">${arrow}</span></button></th>`;
+      const filterVal = ui.colFilters?.[tableKey]?.[colKey] || '';
+      const hasFilter = Boolean(filterVal);
+      return `<th class="px-4 py-3 ${right ? 'text-right' : ''} align-top">
+        <div class="flex items-center ${right ? 'justify-end' : 'justify-between'} gap-1.5">
+          <button type="button" data-act="sort-col" data-tbl="${tableKey}" data-col="${colKey}" class="inline-flex items-center gap-1 hover:text-emerald-300 uppercase tracking-wider font-extrabold">${label}<span class="text-[9px] opacity-80">${arrow}</span></button>
+          <button type="button" data-act="toggle-col-filter" data-tbl="${tableKey}" data-col="${colKey}" title="Filtrar columna" class="px-1.5 py-0.5 rounded text-[10px] font-bold ${hasFilter ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">⧩</button>
+        </div>
+        ${hasFilter ? `<div class="mt-1.5"><input type="text" data-col-filter-tbl="${tableKey}" data-col-filter-col="${colKey}" value="${escapeHtml(filterVal)}" placeholder="Filtrar..." class="w-full px-2 py-1 rounded bg-slate-800 text-white border border-emerald-400 text-[11px] font-normal normal-case"></div>` : ''}
+      </th>`;
+    }
+    function applyColumnFilters(list, tableKey, getters) {
+      const fMap = ui.colFilters?.[tableKey];
+      if (!fMap) return list;
+      const activeEntries = Object.entries(fMap).filter(([, v]) => String(v || '').trim() !== '');
+      if (!activeEntries.length) return list;
+      return list.filter(item => activeEntries.every(([colKey, needle]) => {
+        const fn = getters[colKey];
+        if (!fn) return true;
+        return normalizeTextKey(fn(item)).includes(normalizeTextKey(needle));
+      }));
+    }
+    function filterAndSortList(list, tableKey, getters, defaultKey = '', defaultDir = 'asc') {
+      return sortListBy(applyColumnFilters(list, tableKey, getters), tableKey, getters, defaultKey, defaultDir);
     }
 
     // [02] LECTORES EXCEL INS (DAÑOS 16 CAR. / RT 7 DÍG.) Y PDF CAJERO VIRTUAL
@@ -899,9 +922,32 @@
     async function guardarMediosPago(asegId, medios) { await q(sb.from('aseguradoras').update({ medios_pago: medios }).eq('id', asegId)); const a = S.cat.aseguradoras.find(x => x.id === asegId); if (a) a.medios_pago = medios; }
     async function crearAseguradora(d) { const fila = { id: uid(), nombre: d.nombre.trim(), cedula_juridica: d.cedula || null, medios_pago: { sinpe: d.sinpe || '', nota: d.nota || '', cuentasCRC: [], cuentasUSD: [] } }; await q(sb.from('aseguradoras').insert([fila])); S.cat.aseguradoras.push(fila); }
     async function actualizarPerfil(id, campos) { await q(sb.from('perfiles').update(campos).eq('id', id)); const p = S.cat.perfiles.find(x => x.id === id); if (p) Object.assign(p, campos); }
+    async function guardarIntermediarioSugese(idxOrId, campos) {
+      const list = S.cat.intermediarios || [];
+      const item = list.find(x => (x.id && x.id === idxOrId) || x.licencia === idxOrId) || list[Number(idxOrId)];
+      if (!item) throw new Error('No se encontró el registro en el padrón de intermediarios.');
+      const clean = {
+        nombre: String(campos.nombre || '').trim(),
+        cedula: sanitizeCedula(campos.cedula || ''),
+        licencia: String(campos.licencia || '').trim().toUpperCase(),
+        tipo: String(campos.tipo || item.tipo || 'AS').trim().toUpperCase(),
+        sociedad_nombre: String(campos.sociedad_nombre || '').trim() || null
+      };
+      if (!clean.nombre || !clean.licencia) throw new Error('Nombre y licencia SUGESE son obligatorios.');
+      if (item.id) {
+        try { await q(sb.from('sugese_intermediarios').update(clean).eq('id', item.id)); } catch (_) {}
+      }
+      Object.assign(item, clean);
+      const perfilVinculado = S.cat.perfiles.find(p => p.licencia_sugese && p.licencia_sugese.toUpperCase() === item.licencia);
+      if (perfilVinculado) {
+        try { await q(sb.from('perfiles').update({ nombre: clean.nombre, licencia_sugese: clean.licencia }).eq('id', perfilVinculado.id)); } catch (_) {}
+        perfilVinculado.nombre = clean.nombre;
+        perfilVinculado.licencia_sugese = clean.licencia;
+      }
+    }
 
     // [06] ESTADO UI, LOGOTIPO, ENCABEZADO Y NAVEGACIÓN CON DOBLE BURBUJA (VERDE/ROJA)
-    const ui = { f: {}, sort: {}, modal: null, toasts: [], tarea: '', cap: null, pagina: {}, paramTab: 'comisiones', cliSel: new Set(), notifSel: new Set(), bdScopeMode: 'ONE', bdSelectedSocs: new Set(), bdTrasladoCartera: 'LLEVAR' };
+    const ui = { f: {}, sort: {}, colFilters: {}, modal: null, toasts: [], tarea: '', cap: null, pagina: {}, paramTab: 'comisiones', cliSel: new Set(), notifSel: new Set(), bdScopeMode: 'ONE', bdSelectedSocs: new Set(), bdTrasladoCartera: 'LLEVAR' };
     const MESES = [['01', 'Enero'], ['02', 'Febrero'], ['03', 'Marzo'], ['04', 'Abril'], ['05', 'Mayo'], ['06', 'Junio'], ['07', 'Julio'], ['08', 'Agosto'], ['09', 'Septiembre'], ['10', 'Octubre'], ['11', 'Noviembre'], ['12', 'Diciembre']];
     const BADGE = { PAGADA: 'bg-emerald-100 text-emerald-900', PREVENTIVO: 'bg-amber-100 text-amber-900', GRACIA: 'bg-orange-100 text-orange-900', VENCIDA: 'bg-rose-100 text-rose-900', CANCELADA: 'bg-slate-200 text-slate-700' };
     const INPUT = 'w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white';
@@ -922,7 +968,9 @@
     function selAgente() { return esAdmin() ? `<select data-in="agente" class="${SEL}"><option value="TODOS">Toda la sociedad</option>${getOwners().map(a => `<option value="${a.id}" ${F('agente') === a.id ? 'selected' : ''}>${escapeHtml(a.nombre)}</option>`).join('')}</select>` : ''; }
     function tarifaDe(pol) { return S.cat.sociedadLineas.find(x => x.linea_id === pol.linea_id) || null; }
     function comisionEstim(monto, pol) {
-      const t = tarifaDe(pol), l = S.cat.lineas.find(x => x.id === pol.linea_id), own = S.cat.perfiles.find(p => p.id === pol.owner_id) || {};
+      const t = tarifaDe(pol);
+      const l = S.cat.lineas.find(x => x.id === pol.linea_id);
+      const own = S.cat.perfiles.find(p => p.id === pol.owner_id) || {};
       const baseDef = l ? tarifaBaseLineaDe(l) : { pct_emision: 0, pct_renovacion: 0, paga_iva: true };
       return calcularComision({
         monto,
@@ -966,9 +1014,9 @@
     const buscador = (k, ph) => `<input data-in="${k}" data-txt="1" value="${escapeHtml(F(k))}" placeholder="${ph}" class="px-3 py-2 rounded-xl border border-slate-300 text-xs w-64 bg-white">`;
 
     function logo() {
-      return `<div class="flex items-center gap-2.5 select-none"><svg viewBox="0 0 64 64" class="w-10 h-10 shrink-0 drop-shadow"><defs><linearGradient id="ssGrad1" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#22d3ee"/><stop offset="50%" stop-color="#10b981"/><stop offset="100%" stop-color="#f43f5e"/></linearGradient></defs>
+      return `<div class="flex items-center gap-2 select-none"><svg viewBox="0 0 64 64" class="w-8 h-8 shrink-0"><defs><linearGradient id="ssGrad1" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#22d3ee"/><stop offset="50%" stop-color="#10b981"/><stop offset="100%" stop-color="#f43f5e"/></linearGradient></defs>
       <path d="M32 5 L53 14 V32 C53 45 43.5 54.5 32 59.5 C20.5 54.5 11 45 11 32 V14 Z" fill="none" stroke="url(#ssGrad1)" stroke-width="4.5" stroke-linejoin="round"/><path d="M18 34 L27 43 L47 21" fill="none" stroke="#34d399" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <div><div class="font-black text-base tracking-tight text-white flex items-center gap-1.5"><span>SmartSeguro</span><span class="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 text-[10px] font-bold">CR</span></div><div class="text-[11px] text-slate-300 font-medium">Gestión inteligente y automatizada de clientes, pólizas y cobranza</div></div></div>`;
+      <div><div class="font-black text-sm tracking-tight text-white flex items-center gap-1.5"><span>SmartSeguro</span><span class="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 text-[10px] font-bold">CR</span></div><div class="text-[10px] text-slate-300 font-medium leading-tight">Gestión inteligente y automatizada de clientes, pólizas y cobranza</div></div></div>`;
     }
     function vistaLogin() {
       const err = F('loginErr');
@@ -1015,19 +1063,20 @@
       if (!S.perfil) { root.innerHTML = vistaLogin(); renderModal(); return; }
       const items = navItems(); if (!items.some(i => i[0] === S.vista)) S.vista = items[0][0];
       const soc = S.sociedad, tc = tcVigente(), activas = S.cat.sociedades.filter(s => s.activa), prefs = loadAppPrefs();
+      const todayIso = getTodayISO(), horaCr = getCostaRicaTime24();
       let cuerpo = '';
-      if (S.cargando) cuerpo = '<div class="p-10 text-center text-slate-500 text-sm">Cargando datos…</div>';
-      else if (!S.sociedadId && S.vista !== 'parametros') cuerpo = `<div class="bg-white rounded-2xl border p-8 text-center text-sm text-slate-600">${esSuper() ? 'Aún no hay sociedades activas. Ve a <strong>Parámetros</strong> para activar una sociedad.' : 'Tu usuario no tiene sociedad asignada.'}</div>`;
+      if (S.cargando) cuerpo = '<div class="p-8 text-center text-slate-500 text-sm">Cargando datos…</div>';
+      else if (!S.sociedadId && S.vista !== 'parametros') cuerpo = `<div class="bg-white rounded-2xl border p-6 text-center text-sm text-slate-600">${esSuper() ? 'Aún no hay sociedades activas. Ve a <strong>Parámetros</strong> para activar una sociedad.' : 'Tu usuario no tiene sociedad asignada.'}</div>`;
       else cuerpo = (VISTAS[S.vista] || (() => ''))();
-      root.innerHTML = `${prefs.demoMode ? `<div class="bg-amber-400 text-slate-950 text-xs font-black px-4 py-1.5 text-center border-b border-amber-500">🧪 MODO DEMO ACTIVO • Teléfono de pruebas: 8848-4955</div>` : ''}
-      <header class="bg-slate-950 text-white border-b border-slate-800 sticky top-0 z-30 shadow-md"><div class="max-w-[1440px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-3">${logo()}<div class="pl-3 border-l border-slate-800">
-          <div class="flex items-center gap-1.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">${soc ? (soc.tipo === 'SA' ? 'Sociedad Agencia (SA-)' : 'Sociedad Correduría (SC-)') : 'Sin sociedad'}</span><span class="font-mono text-[10px] text-cyan-300 font-bold">${escapeHtml(soc ? soc.codigo_sugese || '' : '')}</span></div>
-          ${esSuper() ? `<select data-act-change="cambiar-sociedad" class="mt-1 bg-slate-900 text-white text-xs font-bold rounded-lg px-2 py-1 border border-slate-700 max-w-[260px]">${activas.length ? '' : '<option>— sin sociedades activas —</option>'}${activas.map(s => `<option value="${s.id}" ${s.id === S.sociedadId ? 'selected' : ''}>${escapeHtml(s.nombre)}</option>`).join('')}</select>` : `<div class="text-xs font-bold text-slate-200 mt-0.5">${escapeHtml(soc ? soc.nombre : '')}</div>`}</div></div>
-        <div class="flex items-center gap-2.5 bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-700 text-xs"><div><div class="text-[10px] uppercase font-bold text-slate-400">BCCR • ${tc.fecha ? fmtFecha(tc.fecha) : 'sin datos'}</div><div class="font-bold tabular-nums">Compra: ₡${tc.compra.toFixed(2)} | <span class="text-cyan-300">TC Venta: ₡${tc.venta.toFixed(2)}</span></div></div><button data-act="sync-tc" title="Actualizar tipo de cambio manualmente" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold">${ocupado('tc') ? '…' : '🔄'}</button></div>
-        <div class="flex items-center gap-2.5"><div class="text-right"><div class="text-xs font-bold text-white">${escapeHtml(S.perfil.nombre)}</div><div class="text-[10px] font-extrabold uppercase text-cyan-300">${rol()} • Hoy: ${fmtFecha(getTodayISO())}</div></div><button data-act="salir" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold">Salir</button></div></div></header>
-      <div class="flex-1 max-w-[1440px] w-full mx-auto px-4 py-5 flex flex-col lg:flex-row gap-5 items-start"><aside id="left-sidebar-column" class="w-full lg:w-auto shrink-0"><div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-2.5"><div class="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Navegación</div>
-        <nav class="flex flex-row lg:flex-col gap-1 overflow-x-auto">${items.map(([id, l, ic, badges]) => {
+      root.innerHTML = `${prefs.demoMode ? `<div class="bg-amber-400 text-slate-950 text-[11px] font-black px-3 py-1 text-center border-b border-amber-500">MODO DEMO ACTIVO • Teléfono de pruebas: 8848-4955</div>` : ''}
+      <header class="bg-slate-950 text-white border-b border-slate-800 sticky top-0 z-30 shadow-sm"><div class="max-w-[1440px] mx-auto px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">${logo()}<div class="pl-2.5 border-l border-slate-800 flex flex-col justify-center">
+          <div class="flex items-center gap-1.5 text-[10px]"><span class="px-1.5 py-0.5 rounded font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">${soc ? (soc.tipo === 'SA' ? 'Agencia (SA-)' : 'Correduría (SC-)') : 'Sin sociedad'}</span><span class="font-mono text-cyan-300 font-bold">${escapeHtml(soc ? soc.codigo_sugese || '' : '')}</span></div>
+          ${esSuper() ? `<select data-act-change="cambiar-sociedad" class="mt-0.5 bg-slate-900 text-white text-xs font-bold rounded-lg px-2 py-0.5 border border-slate-700 max-w-[260px]">${activas.length ? '' : '<option>— sin sociedades activas —</option>'}${activas.map(s => `<option value="${s.id}" ${s.id === S.sociedadId ? 'selected' : ''}>${escapeHtml(s.nombre)}</option>`).join('')}</select>` : `<div class="text-xs font-bold text-slate-200 truncate max-w-[260px]">${escapeHtml(soc ? soc.nombre : '')}</div>`}</div></div>
+        <div class="flex items-center gap-2 bg-slate-900 px-2.5 py-1 rounded-xl border border-slate-700 text-[11px]"><div class="leading-tight"><div class="text-[10px] uppercase font-bold text-slate-400">BCCR • ${tc.fecha ? fmtFecha(tc.fecha) : 'sin datos'}</div><div class="font-bold tabular-nums">Compra: ₡${tc.compra.toFixed(2)} | <span class="text-cyan-300">TC Venta: ₡${tc.venta.toFixed(2)}</span></div></div><button data-act="sync-tc" title="Actualizar tipo de cambio manualmente" class="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold">${ocupado('tc') ? '…' : '🔄'}</button></div>
+        <div class="flex items-center gap-2"><div class="text-right leading-tight"><div class="text-xs font-bold text-white">${escapeHtml(S.perfil.nombre)}</div><div class="text-[10px] font-extrabold uppercase text-cyan-300 font-mono tabular-nums">${rol()} • ${fmtFecha(todayIso)} ${escapeHtml(horaCr)}</div></div><button data-act="salir" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold">Salir</button></div></div></header>
+      <div class="flex-1 max-w-[1440px] w-full mx-auto px-3 py-3 flex flex-col lg:flex-row gap-3.5 items-start"><aside id="left-sidebar-column" class="w-full lg:w-auto shrink-0"><div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-2"><div class="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Navegación</div>
+        <nav class="flex flex-row lg:flex-col gap-0.5 overflow-x-auto">${items.map(([id, l, ic, badges]) => {
           const active = S.vista === id;
           const badgeHtml = (badges || []).map(b => {
             const cls = b.cls === 'green'
@@ -1037,12 +1086,13 @@
                 : (active ? 'bg-white text-emerald-900' : 'bg-amber-100 text-amber-900');
             return `<span title="${escapeHtml(b.title || '')}" class="px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${cls}">${b.v}</span>`;
           }).join('');
-          return `<button data-act="ir" data-v="${id}" class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${active ? 'bg-emerald-700 text-white shadow-sm' : 'text-slate-700 hover:bg-slate-100'}">
+          return `<button data-act="ir" data-v="${id}" class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap ${active ? 'bg-emerald-700 text-white shadow-sm' : 'text-slate-700 hover:bg-slate-100'}">
             <span class="flex items-center gap-2"><span>${ic}</span><span>${l}</span></span>
             ${badgeHtml ? `<span class="flex items-center gap-1">${badgeHtml}</span>` : ''}
           </button>`;
         }).join('')}</nav></div></aside>
-      <main class="flex-1 min-w-0 w-full">${cuerpo}</main></div>`;
+      <main class="flex-1 min-w-0 w-full">${cuerpo}</main></div>
+      <footer class="bg-white border-t border-slate-200 text-slate-500 text-[11px] mt-auto"><div class="max-w-[1440px] mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-2"><div>Usuario: <strong class="text-slate-800">${escapeHtml(S.perfil.nombre)}</strong> (${escapeHtml(S.perfil.correo || '')}) • <span class="font-semibold text-emerald-800">${escapeHtml(soc?.nombre || 'Sin sociedad')}</span></div><div class="font-mono tabular-nums">${fmtFecha(todayIso)} ${escapeHtml(horaCr)} • <strong class="text-slate-800">${APP_VERSION}</strong></div></div></footer>`;
       renderModal(); renderToasts();
     }
 
@@ -1058,6 +1108,16 @@
         ui.pagina = {};
         render();
       },
+      'toggle-col-filter': el => {
+        const tbl = el.dataset.tbl, col = el.dataset.col;
+        if (!ui.colFilters[tbl]) ui.colFilters[tbl] = {};
+        if (ui.colFilters[tbl][col] !== undefined) delete ui.colFilters[tbl][col];
+        else ui.colFilters[tbl][col] = '';
+        ui.pagina = {};
+        render();
+        const inp = document.querySelector(`input[data-col-filter-tbl="${tbl}"][data-col-filter-col="${col}"]`);
+        if (inp) inp.focus();
+      },
       'sync-tc': () => conTarea('tc', async () => { const t = await sincronizarTC(false); toast(`Tipo de cambio BCCR: Compra ₡${t.compra.toFixed(2)} | Venta ₡${t.venta.toFixed(2)}`); })
     };
     const FORMS = {
@@ -1068,6 +1128,17 @@
     async function onClick(e) { const el = e.target.closest('[data-act]'); if (!el || el.disabled) return; const f = ACC[el.dataset.act]; if (f) { try { await f(el, e); } catch (err) { toast(errMsg(err), 'error'); } } }
     async function onSubmit(e) { const nombre = e.target.dataset.form; if (!nombre) return; e.preventDefault(); const f = FORMS[nombre]; if (f) { try { await f(new FormData(e.target), e.target); } catch (err) { toast(errMsg(err), 'error'); } } }
     function onInput(e) {
+      const filterTbl = e.target.dataset.colFilterTbl, filterCol = e.target.dataset.colFilterCol;
+      if (filterTbl && filterCol) {
+        if (!ui.colFilters[filterTbl]) ui.colFilters[filterTbl] = {};
+        ui.colFilters[filterTbl][filterCol] = e.target.value;
+        ui.pagina = {};
+        const pos = e.target.selectionStart;
+        render();
+        const n = document.querySelector(`input[data-col-filter-tbl="${filterTbl}"][data-col-filter-col="${filterCol}"]`);
+        if (n) { n.focus(); n.setSelectionRange(pos, pos); }
+        return;
+      }
       const k = e.target.dataset.in; if (!k) return; const txt = e.target.dataset.txt;
       if (e.type === 'input' && !txt) return; if (e.type === 'change' && txt) return;
       ui.f[k] = e.target.value; ui.pagina = {};
@@ -1186,9 +1257,9 @@
     VISTAS.vencimientos = () => {
       const q = normalizeTextKey(F('venc')), est = F('estatus', 'TODOS');
       const filtrada = polVisibles().map(p => ({ p, life: calcularCicloVida(p) })).filter(({ p, life }) => life.estado === 'Vigente' && (est === 'TODOS' || life.estatus === est) && (!q || normalizeTextKey(p.numero_poliza + ' ' + clienteDe(p).nombre + ' ' + getNombreContactoDe(clienteDe(p)) + ' ' + clienteDe(p).cedula).includes(q)));
-      const lista = sortListBy(filtrada, 'venc', {
-        poliza: x => x.p.numero_poliza,
-        cliente: x => clienteDe(x.p).nombre || '',
+      const lista = filterAndSortList(filtrada, 'venc', {
+        poliza: x => `${x.p.numero_poliza} ${asegNombre(x.p.aseguradora_id)}`,
+        cliente: x => `${clienteDe(x.p).nombre || ''} ${getNombreContactoDe(clienteDe(x.p))} ${clienteDe(x.p).cedula || ''}`,
         vencimiento: x => x.p.fecha_vencimiento || '',
         estatus: x => x.life.estatus,
         monto: x => Number(x.p.prima_total || 0)
@@ -1229,13 +1300,14 @@
     VISTAS.clientes = () => {
       const q = normalizeTextKey(F('cli'));
       const filtrados = cliVisibles().filter(c => (!q || normalizeTextKey(c.nombre + ' ' + getNombreContactoDe(c) + ' ' + c.cedula).includes(q)));
-      const lista = sortListBy(filtrados, 'cli', {
+      const lista = filterAndSortList(filtrados, 'cli', {
         cedula: c => c.cedula,
         asegurado: c => c.nombre,
         contacto: c => getNombreContactoDe(c),
+        contactoInfo: c => `${c.telefono || ''} ${c.correo || ''}`,
         cumple: c => c.fecha_nacimiento || '',
         polizas: c => S.polizas.filter(p => p.cliente_id === c.id).length,
-        verificado: c => c.verificado ? 1 : 0
+        verificado: c => c.verificado ? 'Verificado' : 'Pendiente'
       }, 'asegurado', 'asc');
       const pg = paginar('cli', lista);
       const allPageChecked = pg.filas.length > 0 && pg.filas.every(c => ui.cliSel.has(c.id));
@@ -1248,7 +1320,7 @@
           ${thSort('cli', 'cedula', 'Cédula / ID')}
           ${thSort('cli', 'asegurado', 'Asegurado')}
           ${thSort('cli', 'contacto', 'Nombre Contacto')}
-          <th class="px-4 py-3">Teléfono / Correo</th>
+          ${thSort('cli', 'contactoInfo', 'Teléfono / Correo')}
           ${thSort('cli', 'cumple', 'Cumpleaños')}
           ${thSort('cli', 'polizas', 'Pólizas')}
           ${thSort('cli', 'verificado', 'Verificación')}
@@ -1343,12 +1415,12 @@
     VISTAS.polizas = () => {
       const q = normalizeTextKey(F('pol')), hoy = getTodayISO();
       const filtradas = polVisibles().filter(p => !q || normalizeTextKey(p.numero_poliza + ' ' + clienteDe(p).nombre + ' ' + clienteDe(p).cedula).includes(q));
-      const lista = sortListBy(filtradas, 'pol', {
-        poliza: p => p.numero_poliza,
-        asegurado: p => clienteDe(p).nombre || '',
+      const lista = filterAndSortList(filtradas, 'pol', {
+        poliza: p => `${p.numero_poliza} ${asegNombre(p.aseguradora_id)} ${lineaNombre(p.linea_id)}`,
+        asegurado: p => `${clienteDe(p).nombre || ''} ${clienteDe(p).cedula || ''}`,
         agente: p => ownerNombre(p.owner_id),
         vencimiento: p => p.fecha_vencimiento || '',
-        estatus: p => calcularCicloVida(p, hoy).estatus,
+        estatus: p => `${calcularCicloVida(p, hoy).estatus} ${p.tipo_movimiento || ''}`,
         prima: p => Number(p.prima_total || 0)
       }, 'vencimiento', 'asc');
       const pg = paginar('pol', lista);
@@ -1485,10 +1557,10 @@
         t.f = roundMoney(t.f + comFinal);
         return { p, pol, primaNeta, pctCom, comBruta, pctAdm, comFinal };
       });
-      const filasCalc = sortListBy(rawCalc, 'pagos', {
+      const filasCalc = filterAndSortList(rawCalc, 'pagos', {
         fecha: x => x.p.fecha_pago || '',
-        poliza: x => x.pol.numero_poliza || '',
-        mov: x => x.p.tipo_movimiento || '',
+        poliza: x => `${x.pol.numero_poliza || ''} ${clienteDe(x.pol).nombre || ''}`,
+        mov: x => `${x.p.tipo_movimiento || ''} ${x.p.referencia || ''} ${x.p.origen || ''}`,
         bruta: x => Number(x.p.monto || 0),
         neta: x => x.primaNeta,
         comBruta: x => x.comBruta,
@@ -1893,7 +1965,7 @@
         : S.cat.aseguradoras.slice().sort((a, b) => a.nombre.localeCompare(b.nombre));
       const asegId = F('comAseg') && asegsVisibles.some(a => a.id === F('comAseg')) ? F('comAseg') : (asegsVisibles[0]?.id || '');
       const rawLineas = S.cat.lineas.filter(l => l.aseguradora_id === asegId);
-      const lineas = sortListBy(rawLineas, 'com', {
+      const lineas = filterAndSortList(rawLineas, 'com', {
         ramo: l => `${l.ramo} ${l.nombre}`,
         symb: l => simboloLineaDe(l)
       }, 'ramo', 'asc');
@@ -2057,10 +2129,19 @@
     ACC['demo-wipe-ok'] = () => conTarea('wipe', async () => { await limpiarDatosProduccionSociedad(S.sociedadId); cerrarModal(); toast('Cartera limpiada.', 'info'); });
 
     function superAseguradoras() {
-      const asegs = S.cat.aseguradoras.slice().sort((a, b) => a.nombre.localeCompare(b.nombre));
+      const rawAsegs = S.cat.aseguradoras.slice();
+      const asegs = filterAndSortList(rawAsegs, 'asegs', {
+        nombre: a => a.nombre,
+        cedula: a => a.cedula_juridica || '',
+        lineas: a => S.cat.lineas.filter(l => l.aseguradora_id === a.id).length
+      }, 'nombre', 'asc');
       return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3 text-xs">
         <div class="flex items-center justify-between"><h2 class="text-sm font-extrabold">Aseguradoras (${asegs.length})</h2><button data-act="aseg-nueva" class="px-3.5 py-2 rounded-xl bg-emerald-700 text-white font-extrabold">+ Nueva aseguradora</button></div>
-        <div class="overflow-x-auto border border-slate-200 rounded-xl"><table class="w-full text-left text-xs">${th('Nombre', 'Cédula Jurídica', 'Líneas cargadas')}<tbody class="divide-y divide-slate-100">
+        <div class="overflow-x-auto border border-slate-200 rounded-xl"><table class="w-full text-left text-xs"><thead class="bg-slate-900 text-white uppercase text-[10px]"><tr>
+          ${thSort('asegs', 'nombre', 'Nombre')}
+          ${thSort('asegs', 'cedula', 'Cédula Jurídica')}
+          ${thSort('asegs', 'lineas', 'Líneas cargadas')}
+        </tr></thead><tbody class="divide-y divide-slate-100">
           ${asegs.map(a => `<tr><td class="px-4 py-2.5 font-bold">${escapeHtml(a.nombre)}</td><td class="px-4 py-2.5 font-mono">${escapeHtml(a.cedula_juridica || '—')}</td><td class="px-4 py-2.5 font-bold">${S.cat.lineas.filter(l => l.aseguradora_id === a.id).length}</td></tr>`).join('')}
         </tbody></table></div>
       </div>`;
@@ -2069,10 +2150,20 @@
     FORMS['aseg-nueva'] = fd => conTarea('aseg', async () => { await crearAseguradora(Object.fromEntries(fd)); cerrarModal(); toast('Aseguradora agregada.'); });
 
     function superSociedades() {
-      const socs = S.cat.sociedades.slice().sort((a, b) => a.nombre.localeCompare(b.nombre));
+      const rawSocs = S.cat.sociedades.slice();
+      const socs = filterAndSortList(rawSocs, 'socs', {
+        codigo: s => s.codigo_sugese || '',
+        nombre: s => s.nombre,
+        tipo: s => s.tipo === 'SA' ? 'Sociedad Agencia (SA-)' : 'Sociedad Correduría (SC-)'
+      }, 'nombre', 'asc');
       return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3 text-xs">
         <div><h2 class="text-sm font-extrabold">Sociedades Correduría (SC-) y Agencia (SA-) (${socs.length})</h2></div>
-        <div class="overflow-x-auto border border-slate-200 rounded-xl"><table class="w-full text-left text-xs">${th('Activa', 'Código', 'Nombre', 'Tipo')}<tbody class="divide-y divide-slate-100">
+        <div class="overflow-x-auto border border-slate-200 rounded-xl"><table class="w-full text-left text-xs"><thead class="bg-slate-900 text-white uppercase text-[10px]"><tr>
+          <th class="px-4 py-3">Activa</th>
+          ${thSort('socs', 'codigo', 'Código')}
+          ${thSort('socs', 'nombre', 'Nombre')}
+          ${thSort('socs', 'tipo', 'Tipo')}
+        </tr></thead><tbody class="divide-y divide-slate-100">
           ${socs.map(s => `<tr><td class="px-4 py-2.5"><input type="checkbox" data-act="soc-act" data-id="${s.id}" ${s.activa ? 'checked' : ''}></td><td class="px-4 py-2.5 font-mono font-bold">${escapeHtml(s.codigo_sugese || '')}</td><td class="px-4 py-2.5 font-bold">${escapeHtml(s.nombre)}</td><td class="px-4 py-2.5">${s.tipo === 'SA' ? 'Sociedad Agencia (SA-)' : 'Sociedad Correduría (SC-)'}</td></tr>`).join('')}
         </tbody></table></div>
       </div>`;
@@ -2080,63 +2171,64 @@
     ACC['soc-act'] = el => activarSociedad(el.dataset.id, el.checked).then(() => { render(); toast('Estado de sociedad actualizado.'); });
 
     function superPadronIntermediarios() {
-      const inter = S.cat.intermediarios || [];
+      const rawInter = (S.cat.intermediarios || []).map((item, idx) => ({ ...item, _idx: idx, _key: item.id || item.licencia || String(idx) }));
+      const inter = filterAndSortList(rawInter, 'inter', {
+        licencia: i => i.licencia || '',
+        tipo: i => i.tipo || '',
+        nombre: i => i.nombre || '',
+        cedula: i => i.cedula || '',
+        entidad: i => i.sociedad_nombre || asegNombre(i.aseguradora_id) || ''
+      }, 'nombre', 'asc');
+      const pg = paginar('inter', inter, 50);
       return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3 text-xs">
-        <div><h2 class="text-sm font-extrabold">Padrón SUGESE de Agentes (AS-) y Corredores (CS-) (${inter.length})</h2></div>
-        <div class="overflow-x-auto border border-slate-200 rounded-xl max-h-96"><table class="w-full text-left text-xs">${th('Licencia', 'Tipo', 'Nombre', 'Cédula', 'Entidad / Aseguradora')}<tbody class="divide-y divide-slate-100">
-          ${inter.slice(0, 200).map(i => `<tr><td class="px-4 py-2 font-mono font-bold">${escapeHtml(i.licencia)}</td><td class="px-4 py-2">${escapeHtml(i.tipo)}</td><td class="px-4 py-2 font-bold">${escapeHtml(i.nombre)}</td><td class="px-4 py-2 font-mono">${escapeHtml(i.cedula || '')}</td><td class="px-4 py-2">${escapeHtml(i.sociedad_nombre || asegNombre(i.aseguradora_id))}</td></tr>`).join('') || '<tr><td colspan="5" class="p-6 text-center text-slate-400">Sin registros en el padrón.</td></tr>'}
-        </tbody></table></div>
+        <div><h2 class="text-sm font-extrabold">Padrón SUGESE de Agentes (AS-) y Corredores (CS-) (${inter.length})</h2><p class="text-[11px] text-slate-500">Filtra o sortea desde los encabezados y edita cualquier registro directamente.</p></div>
+        <div class="overflow-x-auto border border-slate-200 rounded-xl"><table class="w-full text-left text-xs"><thead class="bg-slate-900 text-white uppercase text-[10px]"><tr>
+          ${thSort('inter', 'licencia', 'Licencia')}
+          ${thSort('inter', 'tipo', 'Tipo')}
+          ${thSort('inter', 'nombre', 'Nombre')}
+          ${thSort('inter', 'cedula', 'Cédula')}
+          ${thSort('inter', 'entidad', 'Entidad / Aseguradora')}
+          <th class="px-4 py-3 text-right">Acciones</th>
+        </tr></thead><tbody class="divide-y divide-slate-100">
+          ${pg.filas.map(i => `<tr>
+            <td class="px-4 py-2 font-mono font-bold">${escapeHtml(i.licencia)}</td>
+            <td class="px-4 py-2">${escapeHtml(i.tipo)}</td>
+            <td class="px-4 py-2 font-bold">${escapeHtml(i.nombre)}</td>
+            <td class="px-4 py-2 font-mono">${escapeHtml(i.cedula || '')}</td>
+            <td class="px-4 py-2">${escapeHtml(i.sociedad_nombre || asegNombre(i.aseguradora_id))}</td>
+            <td class="px-4 py-2 text-right whitespace-nowrap"><button data-act="inter-editar" data-key="${escapeHtml(i._key)}" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[11px] font-bold">Editar</button></td>
+          </tr>`).join('') || '<tr><td colspan="6" class="p-6 text-center text-slate-400">Sin registros en el padrón.</td></tr>'}
+        </tbody></table>${pg.nav}</div>
       </div>`;
     }
-
-    function superCuentas() {
-      const asegs = S.cat.aseguradoras.slice().sort((a, b) => a.nombre.localeCompare(b.nombre));
-      const sel = asegs.find(a => a.id === F('mpAseg')) || asegs[0];
-      if (!sel) return '<div class="bg-white rounded-2xl border p-6 text-sm text-slate-500">Sin aseguradoras.</div>';
-      const m = mediosDe(sel);
-      const lista = (mon, arr, col) => `<div class="bg-white rounded-xl border border-${col}-200 p-3 space-y-2"><div class="flex items-center justify-between"><span class="font-extrabold text-${col}-900">Cuentas en ${mon}</span><button data-act="cta-nueva" data-m="${mon}" class="px-2.5 py-1 rounded-lg bg-${col}-700 text-white text-[11px] font-bold">+ Agregar</button></div><div class="divide-y divide-slate-100">${arr.length ? arr.map((c, i) => `<div class="py-2 flex items-center justify-between gap-2"><div><div class="font-bold text-slate-900">${escapeHtml(c.entidad)}</div><div class="font-mono text-[11px] text-slate-600">Cta: ${escapeHtml(c.cuenta)} | IBAN: ${escapeHtml(c.iban)}</div></div><button data-act="cta-borrar" data-m="${mon}" data-i="${i}" class="px-2 py-1 rounded bg-rose-100 text-rose-800 font-bold text-[11px]">Quitar</button></div>`).join('') : '<div class="py-3 text-slate-400">Sin cuentas registradas.</div>'}</div></div>`;
-      return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4 text-xs">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-sm font-extrabold">Cuentas Bancarias y Medios de Pago</h2>
-          <div class="flex gap-2"><select data-in="mpAseg" class="${SEL}">${asegs.map(a => `<option value="${a.id}" ${a.id === sel.id ? 'selected' : ''}>${escapeHtml(a.nombre)}</option>`).join('')}</select><button data-act="mp-sync-base" class="px-3 py-2 rounded-xl bg-emerald-700 text-white font-extrabold">Guardar cuentas base</button></div>
+    ACC['inter-editar'] = el => {
+      const key = el.dataset.key;
+      const item = (S.cat.intermediarios || []).find((x, idx) => (x.id && x.id === key) || x.licencia === key || String(idx) === key);
+      if (!item) return;
+      abrirModal('Editar Agente / Corredor en Padrón', `<form data-form="inter-editar" class="space-y-3 text-xs">
+        <input type="hidden" name="key" value="${escapeHtml(key)}">
+        <div class="grid grid-cols-2 gap-3">
+          ${campo('licencia', 'Licencia SUGESE', { req: true, val: item.licencia || '' })}
+          ${selectCampo('tipo', 'Tipo', [['AS', 'Agente (AS-)'], ['CS', 'Corredor (CS-)']], item.tipo || 'AS')}
         </div>
-        <div class="grid sm:grid-cols-2 gap-3"><div><label class="block font-bold mb-1">SINPE Móvil</label><input data-act-change="mp-meta" data-c="sinpe" value="${escapeHtml(m.sinpe)}" class="${INPUT}"></div><div><label class="block font-bold mb-1">Nota de referencia</label><input data-act-change="mp-meta" data-c="nota" value="${escapeHtml(m.nota)}" class="${INPUT}"></div></div>
-        <div class="grid lg:grid-cols-2 gap-4">${lista('CRC', m.cuentasCRC, 'emerald')}${lista('USD', m.cuentasUSD, 'teal')}</div>
-      </div>`;
-    }
-    const mpSel = () => S.cat.aseguradoras.find(a => a.id === F('mpAseg')) || S.cat.aseguradoras.slice().sort((a, b) => a.nombre.localeCompare(b.nombre))[0];
-    CAMBIOS['mp-meta'] = el => { const a = mpSel(); const m = mediosDe(a); m[el.dataset.c] = el.value.trim(); return guardarMediosPago(a.id, m).then(() => toast('Medio de pago actualizado.')); };
-    ACC['cta-nueva'] = el => abrirModal(`Agregar cuenta ${el.dataset.m}`, `<form data-form="cta-nueva" class="space-y-3 text-xs"><input type="hidden" name="mon" value="${el.dataset.m}">${campo('entidad', 'Banco', { req: true })}${campo('cuenta', 'Número de cuenta', { req: true })}${campo('iban', 'IBAN', { req: true })}${modalBtns('Agregar')}</form>`, 'max-w-md');
-    FORMS['cta-nueva'] = fd => conTarea('cta', async () => { const a = mpSel(), m = mediosDe(a), arr = fd.get('mon') === 'USD' ? m.cuentasUSD : m.cuentasCRC; arr.push({ entidad: fd.get('entidad'), cuenta: fd.get('cuenta'), cuentaCliente: '', iban: fd.get('iban').toUpperCase() }); await guardarMediosPago(a.id, m); cerrarModal(); toast('Cuenta agregada.'); });
-    ACC['cta-borrar'] = el => { const a = mpSel(), m = mediosDe(a), arr = el.dataset.m === 'USD' ? m.cuentasUSD : m.cuentasCRC; arr.splice(Number(el.dataset.i), 1); return guardarMediosPago(a.id, m).then(() => { render(); toast('Cuenta eliminada.'); }); };
-    ACC['mp-sync-base'] = () => conTarea('mp-sync', async () => { let n = 0; for (const a of S.cat.aseguradoras) { if (MEDIOS_PAGO_DEFECTO.some(d => d.nombre.test(a.nombre || ''))) { await guardarMediosPago(a.id, mediosDe(a)); n++; } } toast(`${n} aseguradora(s) sincronizadas.`); });
-
-    function superCatalogos() {
-      const slots = [
-        ['aseguradoras', '1. Aseguradoras (.xlsx)'],
-        ['productos', '2. Pólizas / Productos Vigentes (.xlsx)'],
-        ['corredurias', '3. Sociedades Corredurías SC- (.xlsx)'],
-        ['agencias', '4. Sociedades Agencia SA- (.xlsx)'],
-        ['corredores', '5. Corredores CS- (.xlsx)'],
-        ['agentes', '6. Agentes AS- (.xlsx)']
-      ];
-      return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4 text-xs">
-        <div><h2 class="text-sm font-extrabold">Catálogos SUGESE (.xlsx)</h2></div>
-        <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          ${slots.map(([k, label]) => `<div class="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2"><div class="font-bold text-slate-900">${label}</div><input type="file" data-file="sugese-${k}" accept=".xlsx,.xls" class="text-xs"></div>`).join('')}
+        ${campo('nombre', 'Nombre completo', { req: true, val: item.nombre || '' })}
+        <div class="grid grid-cols-2 gap-3">
+          ${campo('cedula', 'Cédula / Identificación', { val: item.cedula || '' })}
+          ${campo('sociedad_nombre', 'Sociedad / Entidad', { val: item.sociedad_nombre || '' })}
         </div>
-      </div>`;
-    }
-    ['aseguradoras', 'productos', 'corredurias', 'agencias', 'corredores', 'agentes'].forEach(tipo => {
-      ARCHIVOS['sugese-' + tipo] = async files => {
-        const f = files[0]; if (!f) return;
-        const wb = await leerLibro(f);
-        const { filas } = leerHojaFilas(wb, '');
-        const parsed = parseCatalogoSugese(tipo, filas);
-        await importarCatalogosSugese({ [tipo]: parsed });
-        await cargarDatos();
-        toast(`Catálogo "${tipo}" actualizado (${parsed.length} registros).`);
-      };
+        ${modalBtns('Guardar cambios')}
+      </form>`, 'max-w-lg');
+    };
+    FORMS['inter-editar'] = fd => conTarea('inter-edit', async () => {
+      await guardarIntermediarioSugese(fd.get('key'), {
+        licencia: fd.get('licencia'),
+        tipo: fd.get('tipo'),
+        nombre: fd.get('nombre'),
+        cedula: fd.get('cedula'),
+        sociedad_nombre: fd.get('sociedad_nombre')
+      });
+      cerrarModal();
+      toast('Registro del padrón de intermediarios actualizado.');
     });
 
     function superTipoCambio() {
@@ -2156,6 +2248,77 @@
       </div>`;
     }
     CAMBIOS['tc-hour-change'] = el => { saveAppPrefs({ tcSyncHour: el.value || '10:00' }); render(); toast(`Hora diaria BCCR: ${el.value || '10:00'}.`); };
+
+    function superCuentas() {
+      const asegs = S.cat.aseguradoras.slice().sort((a, b) => a.nombre.localeCompare(b.nombre));
+      const sel = asegs.find(a => a.id === F('mpAseg')) || asegs[0];
+      if (!sel) return '<div class="bg-white rounded-2xl border p-6 text-sm text-slate-500">Carga primero los catálogos SUGESE.</div>';
+      const m = mediosDe(sel);
+      const lista = (mon, arr, col) => `<div class="bg-white rounded-xl border border-${col}-200 p-3 space-y-2"><div class="flex items-center justify-between"><span class="font-extrabold text-${col}-900">Cuentas en ${mon === 'CRC' ? 'colones (CRC)' : 'dólares (USD)'}</span><button type="button" data-act="cta-nueva" data-m="${mon}" class="px-2.5 py-1 rounded-lg bg-${col}-700 text-white text-[11px] font-bold">+ Agregar</button></div><div class="divide-y divide-slate-100">${arr.length ? arr.map((c, i) => `<div class="py-2 flex items-center justify-between gap-2"><div><div class="font-bold text-slate-900">${escapeHtml(c.entidad)}</div><div class="font-mono text-[11px] text-slate-600">Cta: ${escapeHtml(c.cuenta)}${c.cuentaCliente ? ' | CC: ' + escapeHtml(c.cuentaCliente) : ''} | IBAN: ${escapeHtml(c.iban)}</div></div><button type="button" data-act="cta-borrar" data-m="${mon}" data-i="${i}" class="px-2 py-1 rounded bg-rose-100 text-rose-800 font-bold text-[11px]">Quitar</button></div>`).join('') : '<div class="py-3 text-slate-400">Sin cuentas registradas.</div>'}</div></div>`;
+      return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4"><div class="flex flex-wrap items-center justify-between gap-3"><div><h2 class="text-sm font-extrabold text-slate-900">Cuentas bancarias y medios de pago por aseguradora</h2><p class="text-xs text-slate-500">Se insertan automáticamente en las notificaciones excepto Cancelación.</p></div>
+        <div class="flex flex-wrap gap-2"><select data-in="mpAseg" class="${SEL}">${asegs.map(a => `<option value="${a.id}" ${a.id === sel.id ? 'selected' : ''}>${escapeHtml(a.nombre)}</option>`).join('')}</select><button type="button" data-act="mp-sync-base" class="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold">Guardar cuentas base</button><button type="button" data-act="aseg-nueva" class="px-3.5 py-2 rounded-xl bg-cyan-800 text-white text-xs font-extrabold">+ Agregar aseguradora</button></div></div>
+        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-4 text-xs"><div class="grid sm:grid-cols-2 gap-3"><div><label class="block font-bold text-slate-700 mb-1">SINPE Móvil</label><input data-act-change="mp-meta" data-c="sinpe" value="${escapeHtml(m.sinpe)}" class="${INPUT}"></div><div><label class="block font-bold text-slate-700 mb-1">Nota de referencia</label><input data-act-change="mp-meta" data-c="nota" value="${escapeHtml(m.nota)}" class="${INPUT}"></div></div><div class="grid lg:grid-cols-2 gap-4">${lista('CRC', m.cuentasCRC, 'emerald')}${lista('USD', m.cuentasUSD, 'teal')}</div></div></div>`;
+    }
+    const mpSel = () => S.cat.aseguradoras.find(a => a.id === F('mpAseg')) || S.cat.aseguradoras.slice().sort((a, b) => a.nombre.localeCompare(b.nombre))[0];
+    CAMBIOS['mp-meta'] = el => { const a = mpSel(); if (!a) return; const m = mediosDe(a); m[el.dataset.c] = el.value; return guardarMediosPago(a.id, m).then(() => toast('Medio de pago guardado.')); };
+    ACC['cta-nueva'] = el => {
+      const a = mpSel(); if (!a) return;
+      abrirModal(`Nueva cuenta ${el.dataset.m} — ${a.nombre}`, `<form data-form="cta-nueva" class="space-y-3 text-xs"><input type="hidden" name="mon" value="${el.dataset.m}">${campo('entidad', 'Entidad bancaria', { req: true })}${campo('cuenta', 'Número de cuenta', { req: true })}${campo('cuentaCliente', 'Cuenta cliente (opcional)')}${campo('iban', 'Cuenta IBAN', { req: true })}${modalBtns('Agregar cuenta')}</form>`, 'max-w-md');
+    };
+    FORMS['cta-nueva'] = fd => {
+      const a = mpSel(); if (!a) return; const m = mediosDe(a);
+      const item = { entidad: fd.get('entidad').trim(), cuenta: fd.get('cuenta').trim(), cuentaCliente: fd.get('cuentaCliente').trim(), iban: fd.get('iban').trim().toUpperCase() };
+      (fd.get('mon') === 'USD' ? m.cuentasUSD : m.cuentasCRC).push(item);
+      cerrarModal(); return guardarMediosPago(a.id, m).then(() => toast('Cuenta agregada.'));
+    };
+    ACC['cta-borrar'] = el => { const a = mpSel(); if (!a) return; const m = mediosDe(a); (el.dataset.m === 'USD' ? m.cuentasUSD : m.cuentasCRC).splice(Number(el.dataset.i), 1); return guardarMediosPago(a.id, m).then(() => toast('Cuenta eliminada.', 'info')); };
+    ACC['mp-sync-base'] = () => conTarea('mp-sync', async () => {
+      let n = 0;
+      for (const a of S.cat.aseguradoras) {
+        const def = MEDIOS_PAGO_DEFECTO.find(d => d.nombre.test(a.nombre || ''));
+        if (def) { await guardarMediosPago(a.id, mediosDe(a)); n++; }
+      }
+      toast(`${n} aseguradora(s) sincronizadas.`);
+    });
+
+    function superCatalogos() {
+      const st = ui.cat;
+      const tile = (k, t, n) => `<div class="p-3 rounded-xl border ${st && st.cats[k]?.length ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 bg-slate-50'}"><div class="text-xs font-extrabold text-slate-900">${t}</div><div class="text-lg font-black tabular-nums text-emerald-800 mt-0.5">${n}</div></div>`;
+      return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4 text-xs">
+        <div><h2 class="text-sm font-extrabold text-slate-900">Importación de Catálogos Oficiales SUGESE (.xlsx)</h2><p class="text-slate-500">Carga aseguradoras, líneas/productos, sociedades y padrón de intermediarios.</p></div>
+        <input type="file" multiple data-file="catalogos" accept=".xlsx,.xls" class="text-xs">
+        ${st ? `<div class="space-y-3 pt-2 border-t border-slate-200"><div class="text-xs font-bold text-slate-700">${escapeHtml(st.archivos.join(', '))}</div>
+          <div class="grid grid-cols-2 md:grid-cols-5 gap-2.5">${tile('aseguradoras', 'Aseguradoras', st.cats.aseguradoras?.length || 0)}${tile('productos', 'Líneas / Productos', st.cats.productos?.length || 0)}${tile('corredurias', 'Corredurías SC-', st.cats.corredurias?.length || 0)}${tile('agencias', 'Agencias SA-', st.cats.agencias?.length || 0)}${tile('inter', 'Agentes / Corredores', (st.cats.corredores?.length || 0) + (st.cats.agentes?.length || 0))}</div>
+          <button type="button" data-act="cat-aplicar" ${ocupado('cat') ? 'disabled' : ''} class="px-4 py-2.5 rounded-xl bg-emerald-700 text-white font-extrabold">${ocupado('cat') ? 'Importando…' : 'Confirmar e Importar Catálogos'}</button></div>` : ''}
+      </div>`;
+    }
+    ARCHIVOS.catalogos = async files => {
+      const cats = { aseguradoras: [], corredores: [], agentes: [], corredurias: [], agencias: [], productos: [] }, nombres = [];
+      for (const f of files) {
+        updateProgress(`Leyendo catálogo ${f.name}...`, nombres.length + 1, files.length);
+        const wb = await leerLibro(f); nombres.push(f.name);
+        wb.SheetNames.forEach(hn => {
+          const { filas } = leerHojaFilas(wb, hn); if (!filas.length) return;
+          const k = new Set(Object.keys(filas[0]).map(normHeader));
+          if (k.has('ASEGURADORAACREDITA') && k.has('CONDICIONDEINTERMEDIARIO')) cats.agencias.push(...parseCatalogoSugese('agencias', filas));
+          else if (k.has('ENTIDADACREDITADORA') && k.has('VINCULACION')) cats.agentes.push(...parseCatalogoSugese('agentes', filas));
+          else if (k.has('ENTIDADACREDITADORA')) cats.corredores.push(...parseCatalogoSugese('corredores', filas));
+          else if (k.has('LICENCIA') && k.has('ENTIDAD') && (k.has('TELEFONO') || k.has('CORREOELECTRONICO'))) cats.aseguradoras.push(...parseCatalogoSugese('aseguradoras', filas));
+          else if (k.has('LICENCIA') && k.has('ENTIDAD')) cats.corredurias.push(...parseCatalogoSugese('corredurias', filas));
+          else if (k.has('CODIGO') || k.has('LINEA') || k.has('RAMO')) cats.productos.push(...parseCatalogoSugese('productos', filas));
+        });
+      }
+      clearProgress();
+      ui.cat = { archivos: nombres, cats };
+      toast(`Catálogo leído (${nombres.join(', ')}).`, 'info');
+    };
+    ACC['cat-aplicar'] = () => conTarea('cat', async () => {
+      if (!ui.cat) return;
+      const r = await importarCatalogosSugese(ui.cat.cats);
+      await cargarDatos();
+      ui.cat = null;
+      toast(`Catálogos actualizados: ${r.aseguradoras || 0} aseguradoras, ${r.lineas || 0} líneas, ${r.sociedades || 0} sociedades, ${r.intermediarios || 0} intermediarios.`);
+    });
 
     function getTargetSociedadesAdminBD() {
       const all = S.cat.sociedades || [];
@@ -2622,7 +2785,7 @@
       const CFG = { supabaseUrl: "https://uihsheavdujqdleypgeu.supabase.co", supabaseKey: "sb_publishable_jUAH1nu5Ed5fEMrCblFqLA_8YGULC4n" };
       if (!window.supabase) { document.getElementById('app-root').innerHTML = '<p class="p-6 text-red-700 font-bold">No se pudo cargar la librería de Supabase. Revisa tu conexión a internet.</p>'; return; }
       iniciarApp(window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey), () => window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }));
-      setInterval(() => checkAutoSyncBCCR(false), 60000);
+      setInterval(() => { checkAutoSyncBCCR(false); if (S.perfil && !ui.modal && !document.activeElement?.matches('input,textarea,select')) render(); }, 60000);
     });
   </script>
 </body>
