@@ -1,0 +1,34 @@
+-- v3.8d: políticas RLS solapadas (*_select + *_write FOR ALL). El *_write se divide en INSERT/UPDATE/DELETE
+-- con la misma condición; la lectura queda solo en *_select. Mismo acceso, una política por acción.
+drop policy if exists aseguradoras_write on public.aseguradoras;
+create policy aseguradoras_ins on public.aseguradoras for insert to authenticated with check ((select public.get_my_role()) = 'SUPERADMIN');
+create policy aseguradoras_upd on public.aseguradoras for update to authenticated using ((select public.get_my_role()) = 'SUPERADMIN') with check ((select public.get_my_role()) = 'SUPERADMIN');
+create policy aseguradoras_del on public.aseguradoras for delete to authenticated using ((select public.get_my_role()) = 'SUPERADMIN');
+drop policy if exists hist_afiliacion_write on public.historial_afiliacion;
+create policy hist_afiliacion_ins on public.historial_afiliacion for insert to authenticated with check ((select public.get_my_role()) = 'SUPERADMIN');
+create policy hist_afiliacion_upd on public.historial_afiliacion for update to authenticated using ((select public.get_my_role()) = 'SUPERADMIN') with check ((select public.get_my_role()) = 'SUPERADMIN');
+create policy hist_afiliacion_del on public.historial_afiliacion for delete to authenticated using ((select public.get_my_role()) = 'SUPERADMIN');
+drop policy if exists linea_simbolos_write on public.linea_simbolos;
+create policy linea_simbolos_ins on public.linea_simbolos for insert to authenticated with check ((select public.get_my_role()) = 'SUPERADMIN');
+create policy linea_simbolos_upd on public.linea_simbolos for update to authenticated using ((select public.get_my_role()) = 'SUPERADMIN') with check ((select public.get_my_role()) = 'SUPERADMIN');
+create policy linea_simbolos_del on public.linea_simbolos for delete to authenticated using ((select public.get_my_role()) = 'SUPERADMIN');
+drop policy if exists lineas_write on public.lineas;
+create policy lineas_ins on public.lineas for insert to authenticated with check ((select public.get_my_role()) = 'SUPERADMIN');
+create policy lineas_upd on public.lineas for update to authenticated using ((select public.get_my_role()) = 'SUPERADMIN') with check ((select public.get_my_role()) = 'SUPERADMIN');
+create policy lineas_del on public.lineas for delete to authenticated using ((select public.get_my_role()) = 'SUPERADMIN');
+drop policy if exists sociedades_write on public.sociedades;
+create policy sociedades_ins on public.sociedades for insert to authenticated with check ((select public.get_my_role()) = 'SUPERADMIN');
+create policy sociedades_upd on public.sociedades for update to authenticated using ((select public.get_my_role()) = 'SUPERADMIN') with check ((select public.get_my_role()) = 'SUPERADMIN');
+create policy sociedades_del on public.sociedades for delete to authenticated using ((select public.get_my_role()) = 'SUPERADMIN');
+drop policy if exists sugese_inter_write on public.sugese_intermediarios;
+create policy sugese_inter_ins on public.sugese_intermediarios for insert to authenticated with check ((select public.get_my_role()) = 'SUPERADMIN');
+create policy sugese_inter_upd on public.sugese_intermediarios for update to authenticated using ((select public.get_my_role()) = 'SUPERADMIN') with check ((select public.get_my_role()) = 'SUPERADMIN');
+create policy sugese_inter_del on public.sugese_intermediarios for delete to authenticated using ((select public.get_my_role()) = 'SUPERADMIN');
+drop policy if exists sociedad_lineas_write on public.sociedad_lineas;
+create policy sociedad_lineas_ins on public.sociedad_lineas for insert to authenticated with check (((select public.get_my_role()) = 'SUPERADMIN') or (((select public.get_my_role()) = 'ADMIN') and sociedad_id = (select public.get_my_sociedad())));
+create policy sociedad_lineas_upd on public.sociedad_lineas for update to authenticated using (((select public.get_my_role()) = 'SUPERADMIN') or (((select public.get_my_role()) = 'ADMIN') and sociedad_id = (select public.get_my_sociedad()))) with check (((select public.get_my_role()) = 'SUPERADMIN') or (((select public.get_my_role()) = 'ADMIN') and sociedad_id = (select public.get_my_sociedad())));
+create policy sociedad_lineas_del on public.sociedad_lineas for delete to authenticated using (((select public.get_my_role()) = 'SUPERADMIN') or (((select public.get_my_role()) = 'ADMIN') and sociedad_id = (select public.get_my_sociedad())));
+drop policy if exists ps_adm on public.parametros_sociedad;
+create policy ps_ins on public.parametros_sociedad for insert to authenticated with check (((select public.mi_rol()) = 'SUPERADMIN'::rol_usuario) or (((select public.mi_rol()) = 'ADMIN'::rol_usuario) and sociedad_id = (select public.mi_sociedad())));
+create policy ps_upd on public.parametros_sociedad for update to authenticated using (((select public.mi_rol()) = 'SUPERADMIN'::rol_usuario) or (((select public.mi_rol()) = 'ADMIN'::rol_usuario) and sociedad_id = (select public.mi_sociedad()))) with check (((select public.mi_rol()) = 'SUPERADMIN'::rol_usuario) or (((select public.mi_rol()) = 'ADMIN'::rol_usuario) and sociedad_id = (select public.mi_sociedad())));
+create policy ps_del on public.parametros_sociedad for delete to authenticated using (((select public.mi_rol()) = 'SUPERADMIN'::rol_usuario) or (((select public.mi_rol()) = 'ADMIN'::rol_usuario) and sociedad_id = (select public.mi_sociedad())));

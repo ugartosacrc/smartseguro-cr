@@ -1,5 +1,25 @@
 # CHANGELOG_ERRORES — SmartSeguro CR
 
+## App v4.3.0 / BD v3.8 (2026-12-09) — hallazgos de las pruebas en vivo
+Alcance: ciclo de la comisión (En espera → Pagada) y reporte de reclamo, importación por identidad de 14 caracteres, multipóliza, vía 2 con tarjeta del asegurado, compuerta en dos pasos, RT renovación/abono, pagos históricos, pantalla y parámetros.
+
+### Errores encontrados y corregidos
+1. **No se podía guardar ningún % de comisión ni «Habilitada».** El disparador `fn_auditar_comisiones` usaba `NEW.id` en `sociedad_lineas`, que no tiene `id` (PK sociedad + línea): «record "new" has no field "id"». `sociedad_lineas` estaba vacía. *Regla:* revisar los disparadores de auditoría al cambiar la clave de una tabla.
+2. **Pagos de períodos ya cubiertos adelantaban el vencimiento** (pólizas con vencimiento en 2027 y 2028 tras cargar el Cajero Virtual de meses anteriores). *Regla:* un pago anterior a la ventana preventiva es histórico: registra comisión y no mueve el vencimiento.
+3. **Varios archivos de vencimientos: ganaba el último cargado** aunque tuviera un vencimiento más viejo. *Regla:* se conserva el vencimiento más reciente y nunca se retrocede el registrado.
+4. **Póliza duplicada al cambiar de módulo.** *Regla:* identidad de Daños = 14 primeros caracteres.
+5. **Placa sin clase guardada como `_00_XXXXXX`.** El valor se recortaba antes de leer la clase vacía.
+6. **RENOV_ABON leído como número de cuota.** Es 1 = renovación, 2 = abono.
+7. **Multipóliza no permitía seleccionar** y no sumaba los montos.
+8. **Aviso de modo de prueba con la casilla apagada.** Había tres marcas (global, por usuario y por sesión); queda solo la de sesión.
+9. **Productos que no renuevan abrían un nuevo año de contrato al pagarse.** Ahora la vigencia = período del recibo y no sube el módulo.
+10. **La edición del asegurado ponía «Física» cuando el tipo no se podía deducir.** Ahora queda «Tipo por definir» y el usuario lo elige.
+11. **«Precargar desde Padrón» al crear usuario no hacía nada.** Comparaba el id numérico del padrón con texto (mismo error que «Vincular» en v4.2). *Regla:* comparar ids del padrón con `String()`.
+12. **Identificaciones `615582E12` y `61591E12`.** El archivo traía la cédula como texto en notación científica (`6.15582E+12`); los dígitos ya venían perdidos y se creaban asegurados con cédula inválida. *Regla:* una identificación `dígitos E dígitos` nunca se guarda: se reconoce por el valor guardado (`identificacion_archivo`) o por la póliza existente; si no, alerta urgente y el usuario la corrige una sola vez.
+
+### Verificación realizada
+`node --check` de los 5 bloques OK. Prueba en Chrome sin interfaz (Supabase simulado) como SUPERADMIN y AGENTE: todas las vistas sin errores de consola; pruebas puntuales de comisión en espera → pagada y reporte de reclamo, tarjeta del asegurado en vía 2, compuerta en dos pasos, alerta urgente de identificación dañada, productos que no renuevan en el listado, placas, prefijo de 14 caracteres, depuración entre archivos, pago histórico, RT abono, creación de usuario inactivo desde el padrón. Migraciones v3.8a, v3.8, v3.8b y v3.8c aplicadas en producción; la corrección de auditoría se probó con inserción y actualización revertidas. Pendiente: prueba con datos reales tras «limpia la base».
+
 ## App v4.2.0 / BD v3.7 (2026-12-09) — Fases 2 a 5 del plan v4.2
 Alcance: comisiones con base del catálogo, migración v3.7 (asegurados, catálogo geográfico, cancelaciones, padrón, rendimiento), pantallas de asegurados, pólizas, conciliación y padrón, y encabezado en tres zonas.
 

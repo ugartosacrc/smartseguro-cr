@@ -3,17 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>SmartSeguro CR v4.1 — Una administración inteligente y eficiente de la cartera de seguros para el Intermediario</title>
+  <title>SmartSeguro CR — Una administración inteligente y eficiente de la cartera de seguros para el Intermediario</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <style>
     body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
     .tabular-nums { font-variant-numeric: tabular-nums; }
     @media (min-width: 1024px) {
-      #left-sidebar-column { width: 256px; min-width: 256px; position: sticky; top: 7rem; }
+      #left-sidebar-column { width: 240px; min-width: 240px; position: sticky; top: 7.5rem; }
+      #ss-header { position: sticky; top: 0; }
     }
     /* v4.2: listas con encabezado fijo; solo se desplazan las filas */
-    .tabla-scroll { max-height: calc(100vh - 300px); min-height: 220px; overflow: auto; }
+    /* v4.3: la tabla usa el alto disponible entre encabezado y pie (un solo desplazamiento) */
+    .tabla-scroll { max-height: calc(100vh - var(--ss-reservado, 250px)); min-height: 240px; overflow: auto; }
+    .tabla-scroll td { padding-top: .4rem !important; padding-bottom: .4rem !important; }
     .tabla-scroll thead { position: sticky; top: 0; z-index: 5; }
     .ss-barra { height: 6px; border-radius: 9999px; background: rgba(255,255,255,.15); overflow: hidden; }
     .ss-barra > div { height: 100%; background: linear-gradient(90deg,#22d3ee,#34d399); transition: width .25s; }
@@ -57,7 +60,7 @@ window.addEventListener('unhandledrejection', function(ev) {
 <!-- BLOQUE 2: UTILIDADES CR, IDENTIDAD VISUAL 12 MESES Y REGLAS DE NEGOCIO  -->
 <!-- ======================================================================= -->
 <script>
-const APP_VERSION = 'v4.2.0';
+const APP_VERSION = 'v4.3.0';
 const ESLOGAN_OFICIAL = 'Una administración inteligente y eficiente de la cartera de seguros para el Intermediario';
 const TZ_CR = 'America/Costa_Rica';
 const DEMO_PHONE8 = '88484955';
@@ -89,6 +92,11 @@ function buildValidISODate(y, m, d) {
   const dt = new Date(Date.UTC(y, m - 1, d));
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return '';
   return dt.toISOString().slice(0, 10);
+}
+function monthsBetweenISO(a, b) {
+  if (!a || !b) return 0;
+  const [y1, m1, d1] = a.slice(0, 10).split('-').map(Number), [y2, m2, d2] = b.slice(0, 10).split('-').map(Number);
+  return (y2 - y1) * 12 + (m2 - m1) - (d2 < d1 ? 1 : 0);
 }
 function addDaysISO(iso, days) {
   if (!iso) return getTodayISO();
@@ -204,11 +212,11 @@ function setSessionTest(patch) {
 function isDemoGlobal() { try { return localStorage.getItem(DEMO_STORAGE_KEY) === '1'; } catch (_) { return false; } }
 function setDemoGlobal(on) { try { localStorage.setItem(DEMO_STORAGE_KEY, on ? '1' : '0'); } catch (_) {} }
 function isDemoUser() { return Boolean(window.S && S.perfil && S.perfil.modo_prueba); }
-function isDemoActive() { return isDemoGlobal() || isDemoUser() || getSessionTest().activo; }
+// v4.3: un solo interruptor por sesión. Las marcas global (localStorage) y por usuario (perfiles.modo_prueba) ya no se usan.
+function isDemoActive() { return getSessionTest().activo; }
 function resolveDispatchPhone8(raw) {
   const st = getSessionTest();
   if (st.activo) return sanitizePhone8(st.telefono) || DEMO_PHONE8;
-  if (isDemoGlobal() || isDemoUser()) return DEMO_PHONE8;
   return sanitizePhone8(raw);
 }
 function resolveDispatchEmail(raw) {
@@ -263,11 +271,11 @@ function getHeaderThemeCR() {
   return { sel, ...(themes[sel] || themes['11']) };
 }
 
-function logo(darkBg = true) {
+function logo(darkBg = true, grande = false) {
   const titleCls = darkBg ? 'text-white' : 'text-[#0b2545]';
   const subCls = darkBg ? 'text-cyan-100/90' : 'text-slate-600';
   return `<div class="flex items-center gap-2.5 select-none">
-    <svg class="w-10 h-10 shrink-0 drop-shadow" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <svg class="${grande ? 'w-16 h-16' : 'w-10 h-10'} shrink-0 drop-shadow" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <linearGradient id="ssShieldL" x1="8" y1="8" x2="32" y2="58" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#0b2545"/><stop offset="100%" stop-color="#0284c7"/></linearGradient>
         <linearGradient id="ssShieldR" x1="32" y1="8" x2="56" y2="58" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#0ea5e9"/><stop offset="100%" stop-color="#10b981"/></linearGradient>
@@ -282,9 +290,9 @@ function logo(darkBg = true) {
       <path d="M12 42L25 30L33 37L49 19" stroke="url(#ssArrow)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
       <path d="M42 18H51V27" stroke="url(#ssArrow)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
-    <div class="leading-tight max-w-xs">
-      <div class="font-black text-base tracking-tight ${titleCls}">SmartSeguro <span class="text-cyan-400">CR</span></div>
-      <div class="text-[10px] font-semibold ${subCls}">${ESLOGAN_OFICIAL}</div>
+    <div class="leading-tight ${grande ? 'max-w-sm' : 'max-w-xs'}">
+      <div class="font-black ${grande ? 'text-2xl' : 'text-base'} tracking-tight ${titleCls}">SmartSeguro <span class="text-cyan-400">CR</span></div>
+      <div class="${grande ? 'text-[11px] mt-1' : 'text-[9px]'} font-bold uppercase tracking-wide ${subCls}">${ESLOGAN_OFICIAL}</div>
     </div>
   </div>`;
 }
@@ -369,10 +377,11 @@ function repartirTelefonos(principal, secundario) {
 function decodificarPlaca(raw) {
   const t = String(raw || '').trim().toUpperCase();
   if (!t) return '';
-  const m = t.match(/^([A-Z0-9 ]{1,3})_\d{2}_([A-Z0-9]+)$/);
+  // v4.3: la clase puede venir en blanco («   _00_123456» llega recortado como «_00_123456»).
+  const m = t.match(/^([A-Z0-9 ]{0,3})_\d{2}_([A-Z0-9]+)$/);
   if (!m) return t.replace(/\s+/g, '');
   const clase = m[1].trim(), num = m[2];
-  if (clase === 'PAR' || clase === '000' || /^0+$/.test(clase)) return num;
+  if (!clase || clase === 'PAR' || clase === '000' || /^0+$/.test(clase)) return num;
   return `${clase}-${num}`;
 }
 const PLACA_CLASES = new Set(['PAR', '000', 'CL', 'C', 'EE', 'SIN', 'MOT']);
@@ -417,6 +426,8 @@ function polizaNoRenueva(pol) {
   const l = (typeof S !== 'undefined' && S.idx && S.idx.lin) ? S.idx.lin.get(pol.linea_id) : null;
   return !!(l && l.renovable === false);
 }
+// v4.3: en productos que no renuevan, la vigencia del contrato es el mismo período del recibo.
+function lineaNoRenueva(lineaId) { const l = lineaId && ((typeof S !== 'undefined' && S.idx && S.idx.lin && S.idx.lin.get(lineaId)) || (S.cat.lineas || []).find(x => x.id === lineaId)); return !!(l && l.renovable === false); }
 function polizaTienePago(pol) {
   if (typeof S === 'undefined' || !S.refsPoliza) return false;
   if (!S._polPag || S._polPagN !== S.refsPoliza.size) { S._polPag = new Set([...S.refsPoliza].map(k => k.split('|')[0])); S._polPagN = S.refsPoliza.size; }
@@ -488,7 +499,8 @@ function calcularComision({ monto, pagaIva = true, pctEmision = 0, pctRenovacion
 function aplicarCobroAPoliza(pol, fechaPago, opts = {}) {
   const { reactivarCancelada = false, soloAjuste = false } = opts;
   const vidaActual = calcularCicloVida(pol, fechaPago);
-  if (vidaActual.code === 'CANCELADA' && !reactivarCancelada && !soloAjuste) {
+  const esHistorico = !reactivarCancelada && !soloAjuste && pol.fecha_vencimiento && fechaPago < addDaysISO(pol.fecha_vencimiento, -DIAS_VENTANA);
+  if (vidaActual.code === 'CANCELADA' && !reactivarCancelada && !soloAjuste && !esHistorico) {
     throw new Error(`La póliza ${pol.numero_poliza} está Cancelada. Autoriza su reactivación para aplicar el pago.`);
   }
   const snapshot = {
@@ -502,6 +514,12 @@ function aplicarCobroAPoliza(pol, fechaPago, opts = {}) {
     cancelada_manual: !!pol.cancelada_manual
   };
   if (soloAjuste) return { poliza: { ...pol }, snapshot, tipoMovimiento: pol.tipo_movimiento || 'Renovación' };
+  // v4.3: pago histórico = corresponde a un período ya cubierto (anterior al pendiente). Registra la comisión
+  // pero no mueve el vencimiento. Se considera histórico si la fecha de pago es anterior al inicio de la
+  // ventana preventiva (30 días antes del vencimiento pendiente).
+  if (esHistorico) {
+    return { poliza: { ...pol }, snapshot, tipoMovimiento: esTarifaEmision(pol, fechaPago) ? 'Emisión' : 'Renovación', historico: true };
+  }
   const limite = pol.fecha_vencimiento ? (pol.fecha_limite_pago || addBusinessDaysISO(pol.fecha_vencimiento, 10)) : fechaPago;
   const diasVenc = pol.fecha_vencimiento ? diffDaysISO(pol.fecha_vencimiento, fechaPago) : 0;
   const rehab = (pol.fecha_vencimiento && fechaPago > limite && diasVenc <= DIAS_VENTANA) || (vidaActual.code === 'CANCELADA' && reactivarCancelada);
@@ -517,7 +535,8 @@ function aplicarCobroAPoliza(pol, fechaPago, opts = {}) {
   let vigDesde = pol.vigencia_contrato_desde || pol.fecha_desde || baseFecha;
   let vigHasta = pol.vigencia_contrato_hasta || pol.fecha_hasta || addMonthsISO(vigDesde, 12, diaAncla);
   let modAct = String(pol.mod_poliza || '00').padStart(2, '0');
-  if (vigHasta && nuevoVenc >= vigHasta) {
+  // v4.3: un producto que no renueva no abre un nuevo año de contrato al pagarse; queda Concluido al vencer.
+  if (vigHasta && nuevoVenc >= vigHasta && !polizaNoRenueva(pol)) {
     vigDesde = vigHasta;
     vigHasta = addMonthsISO(vigDesde, 12, diaAncla);
     if (/^\d+$/.test(modAct)) modAct = String(Number(modAct) + 1).padStart(2, '0');
@@ -894,23 +913,25 @@ function parseVencimientosRT(rows, nombreHoja = '') {
     if (!desde) { avisos.push(`Fila ${i + 2}: vigencia inválida (póliza ${num})`); return; }
     const cedula = sanitizeCedula(pick(r, 'CEDULA'));
     // v4.1.1 (reglas confirmadas): TIPO = meses del ciclo (12 anual, 6 semestral, 3 trimestral);
-    // RENOV_ABON = número de cuota; FDESDE–FHASTA = período a pagar (no el contrato).
+    // v4.3: RENOV_ABON 1 = renovación (el contrato inicia en FDESDE); 2 = abono (el contrato inició en la última
+    // renovación registrada; si no hay, queda «por verificar»). FDESDE–FHASTA = período a pagar.
     const meses = Number(String(pick(r, 'TIPO')).replace(/\D/g, '')) || 12;
     const renovAbon = String(pick(r, 'RENOV_ABON') || '').trim();
-    const cuota = Math.min(12, Math.max(1, parseInt(renovAbon.replace(/\D/g, ''), 10) || 1));
-    const vigDesde = addMonthsISO(desde, -(cuota - 1) * meses);
-    const vigHasta = addMonthsISO(vigDesde, 12);
+    const esAbono = renovAbon.replace(/\D/g, '') === '2';
+    const cuota = esAbono ? null : 1;
+    const vigDesde = esAbono ? null : desde;
+    const vigHasta = esAbono ? null : addMonthsISO(desde, 12);
     const modalidad = String(pick(r, 'DESCRIPCIO', 'DESCRIPCION')).replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
     out.push({
       // Movimiento: Renovación, salvo que la póliza ya exista registrada como Emisión (recibo individual previo).
       numeroPoliza: num, modPoliza: '01', conservarMovimiento: true, aseguradora: 'INS', symb: 'RT', ...ramoLineaDeSymb('RT'), moneda: 'CRC',
       formaPago: formaDesdeMeses(meses) || 'Anual', tipoMovimiento: 'Renovación',
       prima: roundMoney(Number(pick(r, 'PRIMA')) || 0),
-      fechaEmision: vigDesde, fechaDesde: vigDesde, fechaHasta: vigHasta, fechaVencimiento: desde,
+      fechaEmision: vigDesde, fechaDesde: vigDesde, fechaHasta: vigHasta, fechaVencimiento: desde, esAbonoRT: esAbono, mesesCicloRT: meses,
       fechaLimitePago: parseInsDateAAAAMMDD(pick(r, 'FECHALIMITEPAGO', 'FECHALIMPAGO')) || '', numeroCuota: cuota,
       cliente: { cedula, nombre: componerNombreRT(cedula, pick(r, 'NOMBRE'), pick(r, 'APELLIDO1'), pick(r, 'APELLIDO2')), telefono: telefonoCliente(pick(r, 'TELEFONO')), direccion: String(pick(r, 'DIRECCION')).trim() },
       referencia: referenciaRT(Number(pick(r, 'MASEGURADO')) || 0, Number(pick(r, 'TARIFA')) || 0),
-      datosExtra: { rt: { tarifa: Number(pick(r, 'TARIFA')) || 0, montoAsegurado: Number(pick(r, 'MASEGURADO')) || 0, modalidad, periodo_corto: rtModalidadCorta(modalidad), renovAbon, cuota, mesesCiclo: meses, periodoDesde: desde, periodoHasta: hasta, recibo: String(pick(r, 'RECIBO')), fechaRecibo: parseInsDateAAAAMMDD(pick(r, 'FRECIBO')), hoja: nombreHoja } }
+      datosExtra: { rt: { tarifa: Number(pick(r, 'TARIFA')) || 0, montoAsegurado: Number(pick(r, 'MASEGURADO')) || 0, modalidad, periodo_corto: rtModalidadCorta(modalidad), renovAbon, tipo_renov_abon: esAbono ? 'Abono' : 'Renovación', cuota, mesesCiclo: meses, periodoDesde: desde, periodoHasta: hasta, recibo: String(pick(r, 'RECIBO')), fechaRecibo: parseInsDateAAAAMMDD(pick(r, 'FRECIBO')), hoja: nombreHoja } }
     });
   });
   return { filas: out, avisos };
@@ -1232,7 +1253,7 @@ function progreso(texto, hecho = null, total = null) {
   const box = document.getElementById('ss-progreso'); if (!box) return;
   if (!ui.progreso) { box.innerHTML = ''; return; }
   const pct = total ? Math.round(Math.min(1, hecho / total) * 100) : null;
-  box.innerHTML = `<span class="whitespace-nowrap">${escapeHtml(texto)}${pct !== null ? ` • ${hecho}/${total} (${pct} %)` : '…'}</span><div class="ss-barra w-40 ${pct === null ? 'indet' : ''}"><div style="width:${pct === null ? 35 : pct}%"></div></div>`;
+  box.innerHTML = `<span class="whitespace-nowrap">${escapeHtml(texto)}${pct !== null ? ` • ${hecho}/${total} — ${pct} %` : ' • en curso (sin total medible)…'}</span><div class="ss-barra w-40 ${pct === null ? 'indet' : ''}"><div style="width:${pct === null ? 35 : pct}%"></div></div>`;
 }
 async function insertChunks(tabla, filas, size = 500) {
   for (let i = 0; i < filas.length; i += size) await q(sb.from(tabla).insert(filas.slice(i, i + size)));
@@ -1271,11 +1292,14 @@ function sociedadesDisponiblesUsuario() {
   return activas.filter(s => s.id === S.perfil.sociedad_id);
 }
 
+const OWNER_TODOS = '*';
+const ownerOptsElegir = () => [['', '— Elija el intermediario —'], ...getOwners().map(o => [o.id, o.nombre])];
 function sincronizarIntermediarioActivo() {
   if (!S.perfil) { S.activoOwnerId = null; return; }
   if (S.perfil.rol === 'AGENTE') { S.activoOwnerId = S.perfil.id; return; }
   if (S.perfil.rol === 'ASISTENTE') { S.activoOwnerId = S.perfil.agente_id || null; return; }
   const owners = getOwners();
+  if (S.activoOwnerId === OWNER_TODOS) return; // v4.3: «Toda la sociedad»
   if (S.activoOwnerId && owners.some(o => o.id === S.activoOwnerId)) return;
   if (S.perfil.es_agente && owners.some(o => o.id === S.perfil.id)) {
     S.activoOwnerId = S.perfil.id;
@@ -1375,12 +1399,21 @@ function planificarImportacion(filas, ownerIdDestino, reasignarForzado = false) 
   const dueno = S.cat.perfiles.find(x => x.id === ownerIdDestino);
   const sociedadId = dueno ? dueno.sociedad_id : S.sociedadId;
   const polSocPorNum = new Map(S.polizas.filter(p => p.sociedad_id === sociedadId).map(p => [p.numero_poliza, p]));
+  const polSocPorPref = indicePrefijoPoliza(S.polizas.filter(p => p.sociedad_id === sociedadId));
   const clientesPorOwnerCed = new Set(S.clientes.filter(c => c.sociedad_id === sociedadId).map(c => `${c.owner_id}|${c.cedula}`));
 
-  const plan = { nuevas: [], actualizadas: [], repartidasOtrasCarteras: 0, clientesNuevos: new Map(), omitidas: [] };
+  const plan = { nuevas: [], actualizadas: [], repartidasOtrasCarteras: 0, clientesNuevos: new Map(), omitidas: [], revisarNoRenueva: [] };
+  const asegInsPlan = S.cat.aseguradoras.find(a => esAseguradoraINS(a));
   filas.forEach(f => {
     if (!f.cliente.cedula) { plan.omitidas.push({ fila: f, motivo: 'Sin cédula del asegurado' }); return; }
-    const exSoc = polSocPorNum.get(f.numeroPoliza);
+    // v4.3: el archivo trae la identificación como texto en notación científica (6.15582E+12): los dígitos ya se
+    // perdieron en el origen y no se pueden recuperar. No se crea el asegurado; el usuario la revisa.
+    if (/^\d+E\d+$/i.test(f.cliente.cedula)) { plan.omitidas.push({ fila: f, motivo: `Identificación en notación científica en el archivo (${f.cliente.cedula}): faltan dígitos. Corrija el archivo o registre al asegurado a mano (${f.cliente.nombre || 'sin nombre'})` }); return; }
+    // v4.3: una póliza de Daños se reconoce por sus primeros 14 caracteres aunque cambie el módulo.
+    const exSoc = polSocPorNum.get(f.numeroPoliza) || (prefijoPoliza(f.numeroPoliza) ? polSocPorPref.get(prefijoPoliza(f.numeroPoliza)) : null);
+    if (exSoc && exSoc.fecha_vencimiento && f.fechaVencimiento && f.fechaVencimiento < exSoc.fecha_vencimiento) {
+      plan.omitidas.push({ fila: f, motivo: `Vencimiento del archivo (${fmtFecha(f.fechaVencimiento)}) anterior al registrado (${fmtFecha(exSoc.fecha_vencimiento)})` }); return;
+    }
     const ownerFinal = (exSoc && !reasignarForzado) ? exSoc.owner_id : ownerIdDestino;
     if (!ownerFinal) { plan.omitidas.push({ fila: f, motivo: 'Sin intermediario destino válido' }); return; }
 
@@ -1391,9 +1424,59 @@ function planificarImportacion(filas, ownerIdDestino, reasignarForzado = false) 
     if (!clientesPorOwnerCed.has(cliKey) && !plan.clientesNuevos.has(cliKey)) {
       plan.clientesNuevos.set(cliKey, { ...f.cliente, owner_id: ownerFinal });
     }
-    (exSoc ? plan.actualizadas : plan.nuevas).push({ ...f, _ownerFinal: ownerFinal });
+    // v4.3: un producto que no renueva (por lo general emisiones) no debería venir en el listado de vencimientos: revisar.
+    const linPlan = exSoc && exSoc.linea_id ? exSoc.linea_id : (asegInsPlan ? (r => r && r.linea && !r.provisional ? r.linea.id : null)(resolverLineaINS(f, asegInsPlan.id)) : null);
+    const revisar = !!(linPlan && lineaNoRenueva(linPlan));
+    if (revisar) plan.revisarNoRenueva.push({ ...f, _lineaId: linPlan });
+    (exSoc ? plan.actualizadas : plan.nuevas).push({ ...f, _ownerFinal: ownerFinal, _exId: exSoc ? exSoc.id : null, _revisarNoRenueva: revisar });
   });
   return plan;
+}
+// v4.3: identificación dañada en el archivo (texto en notación científica, p. ej. 6.15582E+12 → 615582E12).
+// Los dígitos se perdieron en el origen. Se reconoce al asegurado por el valor guardado de cargas anteriores
+// (clientes.identificacion_archivo) o por la póliza ya registrada; si no, es alerta urgente para el usuario.
+const idDanada = ced => /^\d+E\d+$/i.test(String(ced || ''));
+const claveIdDanada = f => `${f.cliente.idArchivo || f.cliente.cedula}|${normalizeTextKey(f.cliente.nombre || '')}`;
+function resolverIdentificacionesDanadas(filas) {
+  const pend = new Map();
+  filas.forEach(f => {
+    const raw = f.cliente.idArchivo || f.cliente.cedula; if (!idDanada(raw)) return;
+    f.cliente.idArchivo = raw;
+    const nom = normalizeTextKey(f.cliente.nombre || '');
+    const conAlias = S.clientes.filter(c => c.sociedad_id === S.sociedadId && (c.identificacion_archivo || []).includes(raw));
+    let cli = conAlias.find(c => normalizeTextKey(c.nombre) === nom) || (conAlias.length === 1 ? conAlias[0] : null);
+    if (!cli) {
+      const pref = prefijoPoliza(f.numeroPoliza);
+      const pol = S.polizas.find(p => p.sociedad_id === S.sociedadId && (p.numero_poliza === f.numeroPoliza || (pref && prefijoPoliza(p.numero_poliza) === pref)));
+      const c = pol ? clienteDe(pol) : null; if (c && c.id && !idDanada(c.cedula)) cli = c;
+    }
+    if (cli) { f.cliente.cedula = cli.cedula; f.cliente.autoCorregida = true; return; }
+    const k = claveIdDanada(f);
+    if (!pend.has(k)) pend.set(k, { clave: k, raw, nombre: f.cliente.nombre || '', polizas: [] });
+    pend.get(k).polizas.push(f.numeroPoliza);
+  });
+  return [...pend.values()];
+}
+// v4.3: identidad de póliza de Daños = LOC2+MASTECO2+SYMB3+NOPOLIZA7 (14 caracteres); el MOD (2) cambia cada año.
+function prefijoPoliza(num) { const n = String(num || ''); return /^\d{2}\d{2}[A-Z0-9]{3}\d{7}\d{2}$/i.test(n) ? n.slice(0, 14).toUpperCase() : ''; }
+function indicePrefijoPoliza(lista) {
+  const m = new Map();
+  lista.forEach(p => { const k = prefijoPoliza(p.numero_poliza); if (!k) return; const a = m.get(k); if (!a || String(p.numero_poliza) > String(a.numero_poliza)) m.set(k, p); });
+  return m;
+}
+// v4.3: misma póliza en varios archivos → se conserva la fila con el vencimiento más reciente.
+function depurarFilasVencimientos(filas) {
+  const m = new Map(), avisos = [];
+  filas.forEach(f => {
+    const k = prefijoPoliza(f.numeroPoliza) || f.numeroPoliza;
+    const a = m.get(k);
+    if (!a) { m.set(k, f); return; }
+    const gana = String(f.fechaVencimiento || '') > String(a.fechaVencimiento || '') ? f : a;
+    m.set(k, gana);
+  });
+  const dup = filas.length - m.size;
+  if (dup) avisos.push(`${dup} fila(s) repetidas entre archivos: se conservó la de vencimiento más reciente de cada póliza.`);
+  return { filas: [...m.values()], avisos };
 }
 
 async function aplicarImportacion(plan, ownerIdDestino) {
@@ -1404,12 +1487,22 @@ async function aplicarImportacion(plan, ownerIdDestino) {
   const nuevosClientes = [...plan.clientesNuevos.values()].map(c => ({
     id: uid(), sociedad_id: sociedadId, owner_id: c.owner_id || ownerIdDestino,
     cedula: c.cedula, nombre: c.nombre || c.cedula, tipo_identificacion: deducirTipoId(c.cedula),
-    ...repartirTelefonos(c.telefono, null), fecha_nacimiento: null, verificado: false, identidad_verificada: false, contacto_verificado: false
+    ...repartirTelefonos(c.telefono, null), fecha_nacimiento: null, verificado: false, identidad_verificada: false, contacto_verificado: false,
+    identificacion_archivo: c.idArchivo ? [c.idArchivo] : []
   }));
   if (nuevosClientes.length) await upsertChunks('clientes', nuevosClientes, 'owner_id,cedula');
   nuevosClientes.forEach(c => { if (!S.clientes.some(x => x.owner_id === c.owner_id && x.cedula === c.cedula)) S.clientes.push(c); });
 
   const cliPorOwnerCed = new Map(S.clientes.filter(c => c.sociedad_id === sociedadId).map(c => [`${c.owner_id}|${c.cedula}`, c]));
+  // v4.3: recordar el valor dañado del archivo en el asegurado existente para reconocerlo en próximas cargas.
+  for (const f of [...plan.nuevas, ...plan.actualizadas]) {
+    if (!f.cliente.idArchivo) continue;
+    const cli = cliPorOwnerCed.get(`${f._ownerFinal}|${f.cliente.cedula}`);
+    if (cli && !(cli.identificacion_archivo || []).includes(f.cliente.idArchivo)) {
+      const arr = [...(cli.identificacion_archivo || []), f.cliente.idArchivo];
+      await q(sb.from('clientes').update({ identificacion_archivo: arr }).eq('id', cli.id)); cli.identificacion_archivo = arr;
+    }
+  }
   let asegIns = S.cat.aseguradoras.find(a => esAseguradoraINS(a));
   if (!asegIns) {
     const nuevaIns = { id: uid(), nombre: 'Instituto Nacional de Seguros', nombre_corto: 'INS', cedula_juridica: '4-000001902-22', telefono: '22876000', correo: 'contactenos@grupoins.com', color_primario: '#059669', color_secundario: '#0284c7' };
@@ -1420,9 +1513,19 @@ async function aplicarImportacion(plan, ownerIdDestino) {
   }
 
   const existentesSoc = new Map(S.polizas.filter(p => p.sociedad_id === sociedadId).map(p => [p.numero_poliza, p]));
-  const mapaFilas = new Map();
+  const porId = new Map(S.polizas.map(p => [p.id, p]));
+  const mapaFilas = new Map(), renombres = [];
   [...plan.nuevas, ...plan.actualizadas].forEach(f => {
-    const ex = existentesSoc.get(f.numeroPoliza);
+    const ex = (f._exId && porId.get(f._exId)) || existentesSoc.get(f.numeroPoliza);
+    // v4.3: historial de cambios detectados en la carga (módulo y vehículo).
+    const hist = ex ? [...(ex.historial_estado || [])] : [];
+    const evento = accion => hist.push({ fecha: getTodayISO(), accion, motivo: 'Carga de vencimientos', usuario: S.perfil.nombre, usuario_id: S.perfil.id });
+    if (ex && ex.numero_poliza !== f.numeroPoliza) { renombres.push({ id: ex.id, nuevo: f.numeroPoliza }); evento(`Cambio de módulo: ${ex.numero_poliza} → ${f.numeroPoliza}`); }
+    const esRT = !!(f.datosExtra && f.datosExtra.rt);
+    let referencia = (ex && ex.referencia) || f.referencia || null;
+    if (ex && !esRT && f.referencia && ex.referencia && f.referencia !== ex.referencia) { evento(`Cambio de vehículo: ${ex.referencia} → ${f.referencia}`); referencia = f.referencia; }
+    if (esRT) referencia = f.referencia || referencia;
+    if (f._revisarNoRenueva) evento('Revisar: producto marcado «no renueva» aparece en el listado de vencimientos');
     const ownerFinal = f._ownerFinal || (ex ? ex.owner_id : ownerIdDestino);
     const cliObj = cliPorOwnerCed.get(`${ownerFinal}|${f.cliente.cedula}`);
     if (!cliObj) return;
@@ -1439,6 +1542,9 @@ async function aplicarImportacion(plan, ownerIdDestino) {
     const conservar = !!(f.conservarMovimiento && ex);
     const modPol = conservar ? (ex.mod_poliza || f.modPoliza) : (f.modPoliza || (ex ? ex.mod_poliza : (f.numeroPoliza.length === 16 ? f.numeroPoliza.slice(-2) : '00')));
     const fEm = (ex && ex.fecha_emision) || f.fechaEmision || f.fechaDesde || f.fechaVencimiento;
+    // RT abono sin renovación previa: inicio del contrato por verificar.
+    const rtPorVerificar = !!(f.esAbonoRT && !(ex && ex.vigencia_contrato_desde));
+    const cuotaRT = f.esAbonoRT && ex && ex.vigencia_contrato_desde ? Math.max(1, Math.round(monthsBetweenISO(ex.vigencia_contrato_desde, f.fechaVencimiento) / (f.mesesCicloRT || 12)) + 1) : null;
     mapaFilas.set(f.numeroPoliza, {
       id: ex ? ex.id : uid(), sociedad_id: sociedadId, owner_id: ownerFinal, cliente_id: cliObj.id,
       aseguradora_id: asegIns ? asegIns.id : null, linea_id: lin ? lin.id : null, linea_provisional: ex && ex.linea_id ? !!ex.linea_provisional : (lin ? (resol.provisional || !!f.lineaProvisional) : true), ramo: f.ramo || (lin ? lin.ramo : null) || null,
@@ -1446,13 +1552,14 @@ async function aplicarImportacion(plan, ownerIdDestino) {
       fecha_emision: fEm, vigencia_contrato_desde: (ex && ex.vigencia_contrato_desde) || fEm,
       vigencia_contrato_hasta: (ex && ex.vigencia_contrato_hasta) || addMonthsISO(fEm, 12),
       fecha_desde: f.fechaDesde || null, fecha_hasta: f.fechaHasta || null, fecha_vencimiento: f.fechaVencimiento,
-      fecha_limite_pago: f.fechaLimitePago || addBusinessDaysISO(f.fechaVencimiento, 10), numero_cuota: f.numeroCuota || 1,
+      fecha_limite_pago: f.fechaLimitePago || addBusinessDaysISO(f.fechaVencimiento, 10), numero_cuota: f.numeroCuota || cuotaRT || (ex ? ex.numero_cuota : 1) || 1,
       cancelada_manual: ex ? ex.cancelada_manual : false, verificado: ex ? ex.verificado : false,
-      referencia: (ex && ex.referencia) || f.referencia || null,
-      datos_rt: f.datosExtra && f.datosExtra.rt ? { ...(ex && ex.datos_rt ? ex.datos_rt : {}), ...f.datosExtra.rt, ...(ex && ex.datos_rt ? { codigo_actividad: ex.datos_rt.codigo_actividad, prima_anual_estimada: ex.datos_rt.prima_anual_estimada, ...(ex.datos_rt.periodo_corto_manual ? { periodo_corto: ex.datos_rt.periodo_corto, periodo_corto_manual: true } : {}) } : {}) } : (ex ? ex.datos_rt : null), notificaciones: ex ? ex.notificaciones : []
+      referencia, historial_estado: hist.length ? hist : (ex ? ex.historial_estado || [] : []),
+      datos_rt: f.datosExtra && f.datosExtra.rt ? { ...(ex && ex.datos_rt ? ex.datos_rt : {}), ...f.datosExtra.rt, ...(ex && ex.datos_rt ? { codigo_actividad: ex.datos_rt.codigo_actividad, prima_anual_estimada: ex.datos_rt.prima_anual_estimada, ...(ex.datos_rt.periodo_corto_manual ? { periodo_corto: ex.datos_rt.periodo_corto, periodo_corto_manual: true } : {}) } : {}), contrato_por_verificar: rtPorVerificar } : (ex ? ex.datos_rt : null), notificaciones: ex ? ex.notificaciones : []
     });
   });
   const filas = [...mapaFilas.values()];
+  for (const rn of renombres) await q(sb.from('polizas').update({ numero_poliza: rn.nuevo, mod_poliza: rn.nuevo.slice(-2) }).eq('id', rn.id));
   await upsertChunks('polizas', filas, 'sociedad_id,numero_poliza');
   const idx = new Map(S.polizas.map((p, i) => [p.id, i]));
   filas.forEach(f => { if (idx.has(f.id)) S.polizas[idx.get(f.id)] = f; else S.polizas.push(f); });
@@ -1479,7 +1586,7 @@ async function crearUsuario(d) {
     agente_id: d.rol === 'ASISTENTE' ? d.agente_id : null, licencia_sugese: d.licencia || null,
     fecha_nacimiento: d.fecha_nacimiento || null,
     pct_admin_cartera: d.pct_admin_cartera === undefined || d.pct_admin_cartera === '' ? 20 : Number(d.pct_admin_cartera),
-    modo_prueba: !!d.modo_prueba
+    modo_prueba: false, activo: d.activo !== false
   };
   await q(sb.from('perfiles').insert([perfil]));
   S.cat.perfiles = await fetchAll('perfiles_operativos');
@@ -1573,6 +1680,19 @@ async function resolverTraspasoCartera(traspasoId, accion, numeroOficio, fechaOf
     p_observacion: observacion || null
   });
   if (error) throw new Error(errMsg(error));
+  // v4.3: al confirmarse el oficio, el padrón SUGESE refleja la nueva sociedad o agencia del intermediario.
+  const tr = (S.traspasos || []).find(t => t.id === traspasoId);
+  if (tr && String(accion) === 'CONFIRMADO') {
+    try {
+      const perf = S.cat.perfiles.find(p => p.id === tr.intermediario_id) || S.cat.perfiles.find(p => p.id === tr.perfil_anterior_id) || {};
+      const soc = S.cat.sociedades.find(z => z.id === tr.sociedad_id);
+      const it = (S.cat.intermediarios || []).find(i => (perf.licencia_sugese && String(i.licencia) === String(perf.licencia_sugese)) || (perf.cedula && sanitizeCedula(i.cedula) === sanitizeCedula(perf.cedula)));
+      if (it && soc) {
+        const upd = soc.tipo === 'SA' ? { agencia_vinculada: soc.nombre, sociedad_nombre: null } : { sociedad_nombre: soc.nombre, agencia_vinculada: null };
+        await q(sb.from('sugese_intermediarios').update(upd).eq('id', it.id)); Object.assign(it, upd);
+      } else toast('Traspaso aprobado. No se encontró al intermediario en el padrón para actualizar su sociedad.', 'warning');
+    } catch (e) { toast(`Traspaso aprobado, pero el padrón no se pudo actualizar: ${errMsg(e)}`, 'warning'); }
+  }
   await cargarDatos();
 }
 
@@ -1676,7 +1796,7 @@ async function actualizarPerfil(id, campos) { await q(sb.from('perfiles').update
 <!-- BLOQUE 5: VISTAS OPERATIVAS, TRASPASOS (F4) Y CONCILIACIÓN COM. (F5)    -->
 <!-- ======================================================================= -->
 <script>
-const ui = { f: {}, modal: null, toasts: [], tarea: '', cap: null, concCom: null, pagina: {}, paramTab: 'prueba', sort: {}, cliSel: new Set(), polSel: new Set(), concSel: new Set(), notifSel: new Set(), despachoCola: null, progreso: null };
+const ui = { pagSel: new Set(), f: {}, modal: null, toasts: [], tarea: '', cap: null, concCom: null, pagina: {}, paramTab: 'prueba', sort: {}, cliSel: new Set(), polSel: new Set(), concSel: new Set(), notifSel: new Set(), despachoCola: null, progreso: null };
 const MESES = [['01', 'Enero'], ['02', 'Febrero'], ['03', 'Marzo'], ['04', 'Abril'], ['05', 'Mayo'], ['06', 'Junio'], ['07', 'Julio'], ['08', 'Agosto'], ['09', 'Septiembre'], ['10', 'Octubre'], ['11', 'Noviembre'], ['12', 'Diciembre']];
 const BADGE = { PAGADA: 'bg-emerald-100 text-emerald-900', PREVENTIVO: 'bg-amber-100 text-amber-900', GRACIA: 'bg-orange-100 text-orange-900', VENCIDA: 'bg-rose-100 text-rose-900', CANCELADA: 'bg-slate-200 text-slate-700', TRASPASO: 'bg-purple-100 text-purple-900', CONCLUIDA: 'bg-sky-100 text-sky-900' };
 const INPUT = 'w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white';
@@ -1700,6 +1820,7 @@ function ownerPorDefecto() {
   if (rol() === 'AGENTE') return S.perfil.id;
   if (esAsist()) return S.perfil.agente_id;
   sincronizarIntermediarioActivo();
+  if (S.activoOwnerId === OWNER_TODOS) return '';
   if (S.activoOwnerId) return S.activoOwnerId;
   if (F('agente', 'TODOS') !== 'TODOS') return F('agente');
   if (S.perfil && S.perfil.es_agente) return S.perfil.id;
@@ -1775,6 +1896,7 @@ function renderModal() {
   el.innerHTML = ui.modal ? `<div class="fixed inset-0 z-40 bg-slate-950/60 flex items-start justify-center p-4 overflow-y-auto"><div class="bg-white rounded-2xl shadow-2xl w-full ${ui.modal.ancho} my-8 border border-slate-200">
     <div class="px-5 py-3 border-b border-slate-200 flex items-center justify-between"><h3 class="font-extrabold text-sm text-slate-900">${escapeHtml(ui.modal.titulo)}</h3><button data-act="cerrar-modal" class="text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button></div>
     <div class="p-5">${ui.modal.html}</div></div></div>` : '';
+  if (ui.modal && typeof tarjetaClienteRecibo === 'function' && document.getElementById('ri-cli-card')) setTimeout(tarjetaClienteRecibo, 0);
 }
 const modalBtns = (ok = 'Guardar') => `<div class="flex justify-end gap-2 pt-3"><button type="button" data-act="cerrar-modal" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold">Cancelar</button><button class="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold">${ok}</button></div>`;
 const campo = (n, t, o = {}) => `<div><label class="block text-xs font-bold text-slate-700 mb-1">${t}${o.req ? ' *' : ''}</label><input name="${n}" type="${o.tipo || 'text'}" ${o.req ? 'required' : ''} value="${escapeHtml(o.val ?? '')}" ${o.extra || ''} class="${INPUT}"></div>`;
@@ -1807,7 +1929,8 @@ function thSort(clave, cols) {
   }).join('')}</tr></thead>`;
 }
 const th = (...c) => `<thead class="bg-slate-900 text-white uppercase text-[10px]"><tr>${c.map(x => `<th class="px-4 py-3 ${x.startsWith('>') ? 'text-right' : ''}">${x.replace(/^>/, '')}</th>`).join('')}</tr></thead>`;
-const cabecera = (titulo, sub, extra = '') => `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3"><div><h1 class="text-base font-extrabold text-slate-900">${titulo}</h1><p class="text-xs text-slate-500">${sub}</p></div><div class="flex flex-wrap items-center gap-2">${extra}</div></div>`;
+// v4.3: bloque de título compacto (una línea); la descripción queda como texto de ayuda al pasar el cursor.
+const cabecera = (titulo, sub, extra = '') => `<div class="bg-white rounded-xl border border-slate-200 px-3 py-2 shadow-sm flex flex-wrap items-center justify-between gap-2"><h1 class="text-sm font-extrabold text-slate-900 cursor-help" title="${escapeHtml(String(sub || '').replace(/<[^>]+>/g, ''))}">${titulo} <span class="text-slate-400 font-bold">ⓘ</span></h1><div class="flex flex-wrap items-center gap-2">${extra}</div></div>`;
 const buscador = (k, ph) => `<input data-in="${k}" data-txt="1" value="${escapeHtml(F(k))}" placeholder="${ph}" class="px-3 py-2 rounded-xl border border-slate-300 text-xs w-60 bg-white">`;
 const btnAyuda = k => `<button type="button" data-act="ayuda" data-k="${k}" class="px-2.5 py-1.5 rounded-xl bg-cyan-50 hover:bg-cyan-100 border border-cyan-300 text-cyan-900 text-xs font-extrabold">❓ Ayuda</button>`;
 
@@ -1832,7 +1955,7 @@ ACC['ayuda'] = () => {
 function vistaLogin() {
   const err = F('loginErr');
   return `<div class="min-h-screen bg-gradient-to-br from-slate-950 via-[#0b2545] to-cyan-950 flex items-center justify-center p-4"><div class="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
-  <div class="p-6 border-b border-slate-200 bg-slate-50">${logo(false)}<p class="text-[11px] text-slate-500 mt-3">Plataforma Multi-Sociedad Correduría (SC-) y Sociedad Agencia (SA-) • Costa Rica</p></div>
+  <div class="p-6 border-b border-slate-200 bg-slate-50">${logo(false, true)}</div>
   <form data-form="login" class="p-6 space-y-4">${err ? `<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800">${escapeHtml(err)}</div>` : ''}
     <div><label class="block text-xs font-bold text-slate-700 mb-1">Correo electrónico</label><input name="correo" type="email" required autocomplete="username" class="${INPUT}"></div>
     <div><label class="block text-xs font-bold text-slate-700 mb-1">Contraseña</label><input name="clave" type="password" required autocomplete="current-password" class="${INPUT}"></div>
@@ -1902,7 +2025,7 @@ function render() {
   else cuerpo = (VISTAS[S.vista] || (() => ''))();
 
   root.innerHTML = `${demoBanner}
-  <header class="text-white border-b border-white/15 sticky top-0 z-30 shadow-md relative overflow-hidden" style="background:${thCR.bg}">
+  <header id="ss-header" class="text-white border-b border-white/15 z-30 shadow-md relative overflow-hidden" style="background:${thCR.bg}">
     ${thCR.svg}
     <div class="max-w-[1440px] mx-auto px-4 py-2.5 grid grid-cols-1 lg:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 relative z-10">
       <div class="flex items-center">${logo(true)}</div>
@@ -1916,20 +2039,20 @@ function render() {
         ${S.sociedadId ? `<div class="flex items-center gap-1.5 w-fit bg-slate-950/55 px-2 py-0.5 rounded-lg border border-cyan-400/40" title="Intermediario que recibe los movimientos nuevos">
           <span class="text-[10px] font-extrabold text-cyan-300 whitespace-nowrap">🎯 Intermediario activo:</span>
           ${esAdmin()
-            ? (ownersSoc.length ? `<select data-act-change="cambiar-owner-activo" class="bg-transparent text-white text-[11px] font-extrabold focus:outline-none max-w-[260px]">${ownersSoc.map(o => `<option value="${o.id}" class="text-slate-900" ${o.id === S.activoOwnerId ? 'selected' : ''}>${o.id === S.perfil.id ? '⭐ ' : ''}${escapeHtml(o.nombre)}</option>`).join('')}</select>` : `<span class="text-[10px] text-amber-300 font-bold">Sin intermediarios en la sociedad</span>`)
+            ? (ownersSoc.length ? `<select data-act-change="cambiar-owner-activo" class="bg-transparent text-white text-[11px] font-extrabold focus:outline-none max-w-[260px]"><option value="${OWNER_TODOS}" class="text-slate-900" ${S.activoOwnerId === OWNER_TODOS ? 'selected' : ''}>👥 Toda la sociedad</option>${ownersSoc.map(o => `<option value="${o.id}" class="text-slate-900" ${o.id === S.activoOwnerId ? 'selected' : ''}>${o.id === S.perfil.id ? '⭐ ' : ''}${escapeHtml(o.nombre)}</option>`).join('')}</select>` : `<span class="text-[10px] text-amber-300 font-bold">Sin intermediarios en la sociedad</span>`)
             : `<span class="text-[11px] font-extrabold text-white">${escapeHtml(rol() === 'AGENTE' ? S.perfil.nombre + ' (mi cartera)' : ownerNombre(S.perfil.agente_id))}</span>`}
         </div>` : ''}
       </div>
-      <div class="flex flex-wrap items-center justify-end gap-2.5">
-        <div class="flex items-center gap-2 bg-slate-950/55 px-3 py-1 rounded-xl border border-white/20 text-xs">
+      <div class="flex flex-col items-stretch gap-1.5 xl:mr-40">
+        <div class="order-2 flex items-center justify-between gap-2 bg-slate-950/55 px-3 py-1 rounded-xl border border-white/20 text-xs">
           <div>
             <div class="text-[10px] uppercase font-bold text-cyan-200">BCCR • ${tc.fecha ? fmtFecha(tc.fecha) : 'sin datos'}</div>
             <div class="font-bold tabular-nums">Compra ₡${tc.compra.toFixed(2)} | <span class="text-cyan-300">Venta ₡${tc.venta.toFixed(2)}</span></div>
           </div>
           ${esAdmin() ? `<button data-act="sync-tc" class="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold" title="Sincronizar BCCR ahora">${ocupado('tc') ? '…' : '🔄'}</button>` : ''}
         </div>
-        <div class="flex items-center gap-2 bg-slate-950/55 px-3 py-1 rounded-xl border border-white/20">
-          <div class="text-right">
+        <div class="order-1 flex items-center justify-between gap-2 bg-slate-950/55 px-3 py-1 rounded-xl border border-white/20">
+          <div class="text-left">
             <div class="text-xs font-bold text-white">${escapeHtml(S.perfil.nombre)}</div>
             <div class="text-[10px] font-extrabold uppercase text-cyan-200 tabular-nums">${rol() === 'AGENTE' ? 'INTERMEDIARIO' : rol()} • <span id="cr-live-clock">${fmtFecha(getTodayISO())} ${getCostaRicaTime24()}</span></div>
           </div>
@@ -1939,7 +2062,7 @@ function render() {
     </div>
     <div class="hidden xl:block absolute right-4 bottom-1 z-10 text-[10px] font-bold text-amber-100/90 drop-shadow pointer-events-none">${escapeHtml(thCR.badge)}</div>
   </header>
-  <div class="flex-1 max-w-[1440px] w-full mx-auto px-4 py-4 flex flex-col lg:flex-row gap-4 items-start">
+  <div class="flex-1 max-w-[1600px] w-full mx-auto px-3 py-3 flex flex-col lg:flex-row gap-3 items-start">
     <aside id="left-sidebar-column" class="w-full lg:w-auto shrink-0">
       <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-2">
         <div class="px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Navegación</div>
@@ -1950,9 +2073,9 @@ function render() {
     </aside>
     <main class="flex-1 min-w-0 w-full">${cuerpo}</main>
   </div>
-  <footer class="bg-slate-950 text-slate-400 border-t border-slate-800 px-4 py-1.5 text-[11px]">
+  <footer class="sticky bottom-0 z-30 bg-slate-950 text-slate-400 border-t border-slate-800 px-4 py-1.5 text-[11px]">
     <div class="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2">
-      <span>Usuario: <strong class="text-white">${escapeHtml(S.perfil.nombre)}</strong> (${escapeHtml(S.perfil.correo || '')}) • Rol: <strong class="text-cyan-300">${rol() === 'AGENTE' ? 'INTERMEDIARIO' : rol()}</strong>${esAdmin() && S.activoOwnerId ? ` • Destino BD: <strong class="text-amber-300">${escapeHtml(ownerNombre(S.activoOwnerId))}</strong>` : ''}</span>
+      <span>Usuario: <strong class="text-white">${escapeHtml(S.perfil.nombre)}</strong> (${escapeHtml(S.perfil.correo || '')}) • Rol: <strong class="text-cyan-300">${rol() === 'AGENTE' ? 'INTERMEDIARIO' : rol()}</strong>${esAdmin() && S.activoOwnerId ? ` • Destino BD: <strong class="text-amber-300">${S.activoOwnerId === OWNER_TODOS ? 'Toda la sociedad (se elige en cada registro)' : escapeHtml(ownerNombre(S.activoOwnerId))}</strong>` : ''}</span>
       <span id="ss-progreso" class="flex items-center gap-2 text-cyan-200 font-bold"></span>
       <span>SmartSeguro CR • Versión <strong class="text-emerald-400">${APP_VERSION}</strong></span>
     </div>
@@ -2023,8 +2146,10 @@ Object.assign(CAMBIOS, {
   },
   'cambiar-owner-activo': el => {
     S.activoOwnerId = el.value || null;
-    ui.capOwner = S.activoOwnerId;
-    toast(`Intermediario activo para movimientos: ${ownerNombre(S.activoOwnerId)}`, 'info');
+    const todos = S.activoOwnerId === OWNER_TODOS;
+    ui.capOwner = todos ? '' : S.activoOwnerId;
+    ui.f.agente = todos ? 'TODOS' : S.activoOwnerId; ui.pagina = {};
+    toast(todos ? 'Viendo toda la sociedad: los registros nuevos pedirán el intermediario.' : `Intermediario activo para movimientos: ${ownerNombre(S.activoOwnerId)}`, 'info');
     render();
   }
 });
@@ -2275,7 +2400,7 @@ VISTAS.clientes = () => {
             const cntPol = nPol(c.id);
             return `<tr class="hover:bg-slate-50">
               <td class="px-4 py-2.5"><input type="checkbox" data-act="cli-sel" data-id="${c.id}" ${ui.cliSel.has(c.id) ? 'checked' : ''}></td>
-              <td class="px-4 py-2.5 font-mono font-bold">${escapeHtml(c.cedula)}<div class="font-sans font-normal text-[10px] text-slate-500">${escapeHtml((TIPOS_ID.find(t => t[0] === c.tipo_identificacion) || [])[1] || '')}</div></td>
+              <td class="px-4 py-2.5 font-mono font-bold">${escapeHtml(c.cedula)}<div class="font-sans font-normal text-[10px] ${c.tipo_identificacion ? 'text-slate-500' : 'text-amber-700 font-bold'}">${escapeHtml((TIPOS_ID.find(t => t[0] === c.tipo_identificacion) || [])[1] || '⚠️ Tipo por definir')}</div></td>
               <td class="px-4 py-2.5"><button data-act="cli-ficha" data-id="${c.id}" class="font-bold text-slate-900 hover:text-emerald-800 hover:underline text-left">${escapeHtml(c.nombre)}</button>${esAdmin() ? `<div class="text-[10px] text-slate-500">Cartera: ${escapeHtml(ownerNombre(c.owner_id))}</div>` : ''}</td>
               <td class="px-4 py-2.5 text-slate-700">${escapeHtml(c.nombre_contacto || '—')}</td>
               <td class="px-4 py-2.5"><div>${escapeHtml(c.telefono || '—')}${c.telefono_secundario ? ` <span class="text-slate-400">/ ${escapeHtml(c.telefono_secundario)}</span>` : ''}</div><div class="text-[11px] text-slate-500">${escapeHtml(c.correo || '')}</div>${c.direccion_revisar ? '<div class="text-[10px] font-bold text-amber-700">⚠️ Dirección por corregir</div>' : ''}</td>
@@ -2318,7 +2443,7 @@ function modalFichaCliente(c) {
       ${c.direccion_revisar ? '<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-bold">⚠️ La dirección quedó sin distrito porque se modificó el catálogo. Corrígela en Editar.</div>' : ''}
       ${c.telefono ? '' : '<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">📵 Falta el celular: los avisos por WhatsApp necesitan un teléfono principal móvil.</div>'}
       <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <div><span class="text-slate-500">Identificación:</span> <strong class="font-mono">${escapeHtml(c.cedula)}</strong> <span class="text-slate-500">(${escapeHtml((TIPOS_ID.find(t => t[0] === c.tipo_identificacion) || [])[1] || 'tipo sin indicar')})</span></div>
+        <div><span class="text-slate-500">Identificación:</span> <strong class="font-mono">${escapeHtml(c.cedula)}</strong> <span class="${c.tipo_identificacion ? 'text-slate-500' : 'text-amber-700 font-bold'}">(${escapeHtml((TIPOS_ID.find(t => t[0] === c.tipo_identificacion) || [])[1] || '⚠️ tipo por definir: edite el asegurado')})</span></div>
         <div><span class="text-slate-500">Verificación:</span> <strong>${verif ? '🛡️ Verificado' : '⏳ Pendiente'}</strong></div>
         <div><span class="text-slate-500">Asegurado:</span> <strong>${escapeHtml(c.nombre)}</strong></div>
         <div><span class="text-slate-500">Nombre Contacto:</span> <strong>${escapeHtml(c.nombre_contacto || '—')}</strong></div>
@@ -2362,8 +2487,8 @@ function modalCliente(c, v = null) {
   const distritos = (S.cat.distritos || []).filter(x => String(x.canton_codigo) === String(cant)).sort((a, b) => a.nombre.localeCompare(b.nombre));
   const verif = v ? v.verificado === 'on' : !!(c && c.identidad_verificada && c.contacto_verificado);
   abrirModal(c ? 'Editar ficha de asegurado' : 'Nuevo asegurado', `<form data-form="cliente" class="space-y-3"><input type="hidden" name="id" value="${c ? c.id : ''}">
-   ${esAdmin() ? selectCampo('owner_id', 'Cartera (intermediario destino)', ownerOpts, val('owner_id') || ownerPorDefecto() || ownerOpts[0][0]) : `<input type="hidden" name="owner_id" value="${c ? c.owner_id : ownerPorDefecto()}">`}
-   <div class="grid grid-cols-2 gap-3">${selectCampo('tipo_identificacion', 'Tipo de identificación', TIPOS_ID, val('tipo_identificacion') || deducirTipoId(val('cedula')) || 'FISICA')}${campo('cedula', 'Número de identificación', { req: true, val: val('cedula'), extra: c ? 'readonly' : '' })}</div>
+   ${esAdmin() ? selectCampo('owner_id', 'Cartera (intermediario destino)', ownerPorDefecto() || val('owner_id') ? ownerOpts : [['', '— Elija el intermediario —'], ...ownerOpts], val('owner_id') || ownerPorDefecto()) : `<input type="hidden" name="owner_id" value="${c ? c.owner_id : ownerPorDefecto()}">`}
+   <div class="grid grid-cols-2 gap-3">${selectCampo('tipo_identificacion', 'Tipo de identificación', [['', '— Defina el tipo —'], ...TIPOS_ID], val('tipo_identificacion') || deducirTipoId(val('cedula')) || '')}${campo('cedula', 'Número de identificación', { req: true, val: val('cedula'), extra: c ? 'readonly' : '' })}</div>
    ${campo('nombre', 'Asegurado (Nombre completo o Razón social)', { req: true, val: val('nombre') })}
    ${campo('nombre_contacto', 'Nombre de contacto (persona encargada en empresas)', { val: val('nombre_contacto') })}
    <div class="grid grid-cols-3 gap-3">${campo('telefono', 'Teléfono (celular, para avisos)', { val: val('telefono') })}${campo('telefono_secundario', 'Teléfono secundario', { val: val('telefono_secundario') })}${campo('correo', 'Correo electrónico', { tipo: 'email', val: val('correo') })}</div>
@@ -2503,7 +2628,7 @@ function modalFichaPoliza(p) {
         <div><span class="text-slate-500">Monto asegurado:</span> <strong>${fmtMonto(p.datos_rt.montoAsegurado || 0, 'CRC')}</strong></div>
         <div><span class="text-slate-500">Tarifa:</span> <strong>${String(p.datos_rt.tarifa || 0).replace('.', ',')} %</strong></div>
         <div><span class="text-slate-500">Prima anual estimada:</span> <strong>${p.datos_rt.prima_anual_estimada ? fmtMonto(p.datos_rt.prima_anual_estimada, 'CRC') : '—'}</strong></div>
-        <div><span class="text-slate-500">Cuota:</span> <strong>${escapeHtml(String(p.datos_rt.cuota || p.numero_cuota || ''))}</strong></div>
+        <div><span class="text-slate-500">Último movimiento:</span> <strong>${escapeHtml(p.datos_rt.tipo_renov_abon || '—')}</strong> • Cuota <strong>${escapeHtml(String(p.numero_cuota || p.datos_rt.cuota || ''))}</strong>${p.datos_rt.contrato_por_verificar ? ' <span class="px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-bold">Inicio del contrato por verificar</span>' : ''}</div>
       </div>` : ''}
       ${p.cancelada_manual ? `<div class="p-2.5 rounded-xl bg-slate-100 border border-slate-300 text-[11px]"><strong>${escapeHtml(life.estatus)}</strong>${p.cancelacion_fecha ? ' el ' + fmtFecha(p.cancelacion_fecha) : ''}${p.cancelacion_por ? ' por ' + escapeHtml(ownerNombre(p.cancelacion_por)) : ''}${p.cancelacion_motivo ? ` — ${escapeHtml(p.cancelacion_motivo)}` : ''}</div>` : ''}
       ${(p.historial_estado || []).length ? `<details class="text-[11px]"><summary class="cursor-pointer font-bold text-slate-700">Historial de estado (${p.historial_estado.length})</summary><ul class="mt-1 space-y-0.5 pl-4 list-disc">${p.historial_estado.slice().reverse().map(h => `<li>${fmtFecha(h.fecha)} • ${escapeHtml(h.accion)}${h.motivo ? ': ' + escapeHtml(h.motivo) : ''} • ${escapeHtml(h.usuario || '')}</li>`).join('')}</ul></details>` : ''}
@@ -2609,7 +2734,7 @@ function modalPoliza(p, v = {}) {
    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3"><div><label class="block text-xs font-bold text-slate-700 mb-1">Compañía aseguradora *</label><select name="aseguradora_id" data-act-change="poliza-aseg" class="${INPUT}">${S.cat.aseguradoras.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(a => `<option value="${a.id}" ${a.id === asegId ? 'selected' : ''}>${escapeHtml(a.nombre)}</option>`).join('')}</select></div>
     ${campo('numero_poliza', isIns ? 'N° Póliza INS (16 car. / RT 7 díg.)' : 'Número de póliza', { req: true, val: val('numero_poliza'), extra: (p ? 'readonly' : '') + ' data-act-change="poliza-num"' })}
     ${campo('referencia', 'Referencia (placa, plano o bien asegurado)', { val: val('referencia') || '' })}</div>
-   <div class="grid grid-cols-2 gap-3">${campo('cedula', 'Cédula del asegurado', { req: true, val: v.cedula !== undefined ? v.cedula : cli.cedula || '' })}${esAdmin() ? selectCampo('owner_id', 'Intermediario propietario', ownerOpts, val('owner_id') || ownerPorDefecto() || ownerOpts[0][0]) : `<input type="hidden" name="owner_id" value="${ownerPorDefecto()}">`}</div>
+   <div class="grid grid-cols-2 gap-3">${campo('cedula', 'Cédula del asegurado', { req: true, val: v.cedula !== undefined ? v.cedula : cli.cedula || '' })}${esAdmin() ? selectCampo('owner_id', 'Intermediario propietario', ownerPorDefecto() || val('owner_id') ? ownerOpts : [['', '— Elija el intermediario —'], ...ownerOpts], val('owner_id') || ownerPorDefecto()) : `<input type="hidden" name="owner_id" value="${ownerPorDefecto()}">`}</div>
    ${p && p.verificado
      ? `<div><label class="block text-xs font-bold text-slate-700 mb-1">Producto 🔒 (póliza verificada)</label><input readonly value="${escapeHtml(lineaNombre(p.linea_id))}" class="${INPUT} bg-slate-100"><input type="hidden" name="linea_id" value="${p.linea_id || ''}"><p class="text-[11px] text-slate-500 mt-1">Para cambiar el producto, desbloquea primero la póliza desde su ficha.</p></div>`
      : selectCampo('linea_id', 'Producto / Línea SUGESE (tarifa de comisión)', [['', '— Sin producto —']].concat(lineas.map(l => [l.id, `${l.ramo} — ${l.nombre}${l.symb ? ' [' + l.symb + ']' : ''}`])), val('linea_id') || '', false)}${p && p.verificado ? '' : avisoLin}
@@ -2669,10 +2794,13 @@ FORMS.poliza = fd => conTarea('poliza', async () => {
 VISTAS.pagos = () => {
   const { mes, anio, y } = mesAnio(), corte = F('corte', 'TODO');
   const pagQ = normalizeTextKey(F('pagQ')), pagConc = F('pagConc', 'TODOS'), pagMon = F('pagMon', 'TODAS');
-  const lista = pagVisibles().filter(p => String(p.fecha_pago).startsWith(`${anio}-${mes}`) && (corte === 'TODO' || (corte === '1' ? +p.fecha_pago.slice(8, 10) <= 15 : +p.fecha_pago.slice(8, 10) >= 16)))
+  // v4.3: «Para reclamo» revisa todos los meses; los demás filtros respetan el mes y el corte.
+  const lista = pagVisibles().filter(p => pagConc === 'RECLAMO' || (String(p.fecha_pago).startsWith(`${anio}-${mes}`) && (corte === 'TODO' || (corte === '1' ? +p.fecha_pago.slice(8, 10) <= 15 : +p.fecha_pago.slice(8, 10) >= 16))))
     .filter(p => {
-      if (pagConc === 'SI' && !p.conciliado_aseguradora) return false;
-      if (pagConc === 'NO' && p.conciliado_aseguradora) return false;
+      const est = estadoComision(p);
+      if ((pagConc === 'SI' || pagConc === 'PAGADA') && est !== 'PAGADA') return false;
+      if ((pagConc === 'NO' || pagConc === 'ESPERA') && est === 'PAGADA') return false;
+      if (pagConc === 'RECLAMO' && est !== 'RECLAMO') return false;
       if (pagMon !== 'TODAS' && p.moneda !== pagMon) return false;
       if (!pagQ) return true;
       const po = S.polizas.find(x => x.id === p.poliza_id) || {};
@@ -2702,20 +2830,110 @@ VISTAS.pagos = () => {
     neta: r => Number(r.primaNeta || 0), comb: r => Number(r.comBruta || 0), neto: r => Number(r.comFinal || 0), conc: r => r.p.conciliado_aseguradora ? 1 : 0
   });
   const pg = paginar('pagos', filasOrd, 50);
+  ui._pagFiltrados = filasOrd.map(r => r.p.id);
   const tarj = m => `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm"><div class="text-[10px] font-extrabold uppercase text-slate-500">Total Recaudado ${m}</div><div class="text-lg font-black tabular-nums">${fmtMonto(tot[m].m, m)}</div>${!esAsist() ? `<div class="text-[11px] text-slate-600 tabular-nums">Com. bruta ${fmtMonto(tot[m].b, m)} • <strong class="text-emerald-700">Neto intermediario ${fmtMonto(tot[m].f, m)}</strong></div>` : '<div class="text-[11px] text-slate-500">Vista operativa de recibos</div>'}</div>`;
 
   return `<div class="space-y-4">
     ${cabecera(esAsist() ? 'Recibos y Pagos Operativos' : 'Pagos y Liquidación de Comisiones (Cortes Quincenales INS)', esAsist() ? 'Registro operativo de recibos cobrados en cartera.' : 'Prima bruta → prima neta (s/13% IVA) → comisión bruta (MOD 00/1er año = Emisión) → neto intermediario (−% Admin. Cartera).',
-      `${btnAyuda('pagos')}${selAgente()}${buscador('pagQ', 'Buscar póliza, asegurado o recibo...')}<select data-in="pagConc" class="${SEL}"><option value="TODOS">Conciliación: todos</option><option value="SI" ${pagConc === 'SI' ? 'selected' : ''}>Conciliados con aseguradora</option><option value="NO" ${pagConc === 'NO' ? 'selected' : ''}>Sin conciliar</option></select><select data-in="pagMon" class="${SEL}"><option value="TODAS">CRC y USD</option><option value="CRC" ${pagMon === 'CRC' ? 'selected' : ''}>Solo CRC</option><option value="USD" ${pagMon === 'USD' ? 'selected' : ''}>Solo USD</option></select><select data-in="mes" class="${SEL}">${MESES.map(([v, n]) => `<option value="${v}" ${mes === v ? 'selected' : ''}>${n}</option>`).join('')}</select><select data-in="anio" class="${SEL}">${[+y - 1, +y].map(a => `<option ${String(anio) === String(a) ? 'selected' : ''}>${a}</option>`).join('')}</select><select data-in="corte" class="${SEL}"><option value="TODO">Todo el mes</option><option value="1" ${corte === '1' ? 'selected' : ''}>Corte INS 1 (1 al 15)</option><option value="2" ${corte === '2' ? 'selected' : ''}>Corte INS 2 (16 a fin de mes)</option></select>`)}
+      `${btnAyuda('pagos')}${selAgente()}${buscador('pagQ', 'Buscar póliza, asegurado o recibo...')}<select data-in="pagConc" class="${SEL}"><option value="TODOS">Comisión: todas</option><option value="ESPERA" ${['ESPERA', 'NO'].includes(pagConc) ? 'selected' : ''}>⏳ En espera</option><option value="RECLAMO" ${pagConc === 'RECLAMO' ? 'selected' : ''}>⚠️ Para reclamo (todos los meses)</option><option value="PAGADA" ${['PAGADA', 'SI'].includes(pagConc) ? 'selected' : ''}>✅ Pagada</option></select><select data-in="pagMon" class="${SEL}"><option value="TODAS">CRC y USD</option><option value="CRC" ${pagMon === 'CRC' ? 'selected' : ''}>Solo CRC</option><option value="USD" ${pagMon === 'USD' ? 'selected' : ''}>Solo USD</option></select><select data-in="mes" class="${SEL}">${MESES.map(([v, n]) => `<option value="${v}" ${mes === v ? 'selected' : ''}>${n}</option>`).join('')}</select><select data-in="anio" class="${SEL}">${[+y - 1, +y].map(a => `<option ${String(anio) === String(a) ? 'selected' : ''}>${a}</option>`).join('')}</select><select data-in="corte" class="${SEL}"><option value="TODO">Todo el mes</option><option value="1" ${corte === '1' ? 'selected' : ''}>Corte INS 1 (1 al 15)</option><option value="2" ${corte === '2' ? 'selected' : ''}>Corte INS 2 (16 a fin de mes)</option></select>`)}
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${tarj('CRC')}${tarj('USD')}</div>
+    ${!esAsist() ? barraComisiones(filasOrd) : ''}
     <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto tabla-scroll"><table class="w-full text-left text-xs">
       ${esAsist() ? thSort('pagos', [{ k: 'fecha', l: 'Fecha pago' }, { k: 'poliza', l: 'Póliza / Asegurado' }, { k: 'mov', l: 'Mov. / Ref.' }, { k: 'monto', l: 'Monto Cobrado', right: true }]) : thSort('pagos', [{ k: 'fecha', l: 'Fecha pago' }, { k: 'poliza', l: 'Póliza / Asegurado' }, { k: 'mov', l: 'Mov. / Ref.' }, { k: 'monto', l: 'Prima bruta', right: true }, { k: 'neta', l: 'Prima neta', right: true }, { k: 'comb', l: 'Com. bruta', right: true }, { k: 'neto', l: 'Neto intermediario', right: true }, { k: 'conc', l: 'Conc.' }])}
       <tbody class="divide-y divide-slate-100">
-      ${pg.filas.length ? pg.filas.map(({ p, pol, primaNeta, pctCom, comBruta, pctAdm, comFinal }) => `<tr class="hover:bg-slate-50"><td class="px-4 py-2.5 font-mono">${fmtFecha(p.fecha_pago)}</td><td class="px-4 py-2.5"><div class="font-mono font-bold">${escapeHtml(pol.numero_poliza || '')}</div><div class="text-[11px] text-slate-500">${escapeHtml(clienteDe(pol).nombre || '')}</div></td>
-       <td class="px-4 py-2.5">${escapeHtml(p.tipo_movimiento || '')}<div class="text-[10px] text-slate-500 font-mono">${escapeHtml(p.referencia)} • ${p.origen}${p.conciliado_aseguradora ? ' • <span class="text-emerald-700 font-bold">✓ conciliado</span>' : ''}</div></td><td class="px-4 py-2.5 text-right tabular-nums font-bold">${fmtMonto(p.monto, p.moneda)}</td>
+      ${pg.filas.length ? pg.filas.map(({ p, pol, primaNeta, pctCom, comBruta, pctAdm, comFinal }) => `<tr class="hover:bg-slate-50"><td class="px-4 py-2.5 font-mono whitespace-nowrap">${!esAsist() ? `<input type="checkbox" data-act="pag-sel" data-id="${p.id}" ${ui.pagSel.has(p.id) ? 'checked' : ''} class="mr-2 align-middle">` : ''}${fmtFecha(p.fecha_pago)}</td><td class="px-4 py-2.5"><div class="font-mono font-bold">${escapeHtml(pol.numero_poliza || '')}</div><div class="text-[11px] text-slate-500">${escapeHtml(clienteDe(pol).nombre || '')}</div></td>
+       <td class="px-4 py-2.5">${escapeHtml(p.tipo_movimiento || '')}<div class="text-[10px] text-slate-500 font-mono">${escapeHtml(p.referencia)} • ${p.origen}</div>${!esAsist() ? badgeComision(p) : ''}</td><td class="px-4 py-2.5 text-right tabular-nums font-bold">${fmtMonto(p.monto, p.moneda)}</td>
        ${!esAsist() ? `<td class="px-4 py-2.5 text-right tabular-nums">${fmtMonto(primaNeta, p.moneda)}</td>
        <td class="px-4 py-2.5 text-right tabular-nums">${fmtMonto(comBruta, p.moneda)}<div class="text-[10px] text-slate-500">${pctCom}%</div></td><td class="px-4 py-2.5 text-right tabular-nums font-bold ${p.comision_suspendida ? 'text-purple-700' : 'text-emerald-700'}">${fmtMonto(comFinal, p.moneda)}<div class="text-[10px] text-slate-500">${p.comision_suspendida ? 'Suspendida (En Traspaso)' : `−${pctAdm}% admin`}</div></td>
        <td class="px-4 py-2.5 text-right">${esAdmin() ? `<button data-act="pago-revertir" data-id="${p.id}" class="px-2 py-1 rounded-lg bg-rose-100 text-rose-800 text-[10px] font-bold">Revertir</button>` : ''}</td>` : ''}</tr>`).join('') : `<tr><td colspan="${esAsist() ? 4 : 8}" class="px-4 py-8 text-center text-slate-400">Sin pagos en el período.</td></tr>`}</tbody></table>${pg.nav}</div></div>`;
+};
+// ===================== v4.3: CICLO DE LA COMISIÓN (EN ESPERA → PAGADA) =====================
+// Fin de la quincena siguiente a la del pago: si el pago fue del 1 al 15 → último día del mes;
+// del 16 en adelante → día 15 del mes siguiente. Pasada esa fecha sin pagarse, la comisión es «Para reclamo».
+function finQuincenaSiguiente(fechaPago) {
+  const d = Number(String(fechaPago).slice(8, 10));
+  if (d <= 15) return addDaysISO(addMonthsISO(String(fechaPago).slice(0, 8) + '01', 1), -1);
+  return addMonthsISO(String(fechaPago).slice(0, 8) + '15', 1);
+}
+function estadoComision(p) {
+  if (p.conciliado_aseguradora) return 'PAGADA';
+  if (p.comision_suspendida || !(Number(p.comision_bruta || 0) > 0)) return 'SIN';
+  return getTodayISO() > finQuincenaSiguiente(p.fecha_pago) ? 'RECLAMO' : 'ESPERA';
+}
+function badgeComision(p) {
+  const e = estadoComision(p);
+  if (e === 'PAGADA') return `<div class="mt-0.5"><span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-bold" title="${escapeHtml((p.comision_pagada_origen || '') + ' ' + (p.comision_pagada_ref || ''))}">✅ Comisión pagada${p.comision_pagada_fecha ? ' ' + fmtFecha(p.comision_pagada_fecha) : ''}</span></div>`;
+  if (e === 'RECLAMO') return `<div class="mt-0.5"><span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-900 text-[10px] font-bold">⚠️ Para reclamo (${diffDaysISO(p.fecha_pago, getTodayISO())} días)</span></div>`;
+  if (e === 'ESPERA') return `<div class="mt-0.5"><span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">⏳ Comisión en espera</span></div>`;
+  return '';
+}
+function barraComisiones(filas) {
+  const sel = filas.filter(r => ui.pagSel.has(r.p.id));
+  const selEspera = sel.filter(r => estadoComision(r.p) !== 'PAGADA' && estadoComision(r.p) !== 'SIN');
+  const selPagadas = sel.filter(r => estadoComision(r.p) === 'PAGADA');
+  const nRec = pagVisibles().filter(p => estadoComision(p) === 'RECLAMO').length;
+  return `<div class="flex flex-wrap items-center gap-2 bg-white rounded-2xl border border-slate-200 px-3 py-2 shadow-sm text-xs">
+    <label class="inline-flex items-center gap-1.5 font-bold text-slate-700"><input type="checkbox" data-act="pag-sel-todos" ${filas.length && filas.every(r => ui.pagSel.has(r.p.id)) ? 'checked' : ''}> Seleccionar todos (${filas.length})</label>
+    <span class="text-slate-400">|</span><span class="font-bold">${sel.length} seleccionado(s)</span>
+    <button data-act="com-pagada-abrir" ${selEspera.length ? '' : 'disabled'} class="px-3 py-1.5 rounded-xl bg-emerald-700 text-white font-extrabold disabled:opacity-40">✅ Marcar comisión pagada (${selEspera.length})</button>
+    ${esAdmin() ? `<button data-act="com-espera" ${selPagadas.length ? '' : 'disabled'} class="px-3 py-1.5 rounded-xl border border-slate-300 font-bold disabled:opacity-40">↩ Volver a «En espera» (${selPagadas.length})</button>` : ''}
+    <button data-act="com-reclamo-xlsx" class="ml-auto px-3 py-1.5 rounded-xl bg-rose-700 text-white font-extrabold">📋 Reporte de reclamo (${nRec})</button>
+  </div>`;
+}
+ACC['pag-sel'] = el => { if (el.checked) ui.pagSel.add(el.dataset.id); else ui.pagSel.delete(el.dataset.id); render(); };
+ACC['pag-sel-todos'] = el => {
+  const ids = [...document.querySelectorAll('[data-act="pag-sel"]')].map(x => x.dataset.id);
+  // Toda la lista filtrada (no solo la página visible): se recalcula desde la vista.
+  const todos = ui._pagFiltrados || ids;
+  todos.forEach(id => { if (el.checked) ui.pagSel.add(id); else ui.pagSel.delete(id); });
+  render();
+};
+ACC['com-pagada-abrir'] = () => {
+  const ids = [...ui.pagSel].filter(id => { const p = S.pagos.find(x => x.id === id); return p && !['PAGADA', 'SIN'].includes(estadoComision(p)); });
+  const tot = { CRC: 0, USD: 0 }; ids.forEach(id => { const p = S.pagos.find(x => x.id === id); tot[p.moneda === 'USD' ? 'USD' : 'CRC'] += Number(p.comision_final || 0); });
+  abrirModal('Marcar comisión pagada', `<form data-form="com-pagada" class="space-y-3 text-xs">
+    <p>${ids.length} pago(s) seleccionados. Comisión neta: <strong>${fmtMonto(roundMoney(tot.CRC), 'CRC')}</strong> • <strong>${fmtMonto(roundMoney(tot.USD), 'USD')}</strong> (monedas separadas).</p>
+    <div class="grid grid-cols-2 gap-3">${campo('fecha', 'Fecha en que la aseguradora pagó', { req: true, tipo: 'date', val: getTodayISO() })}${campo('referencia', 'Referencia de la liquidación (N.º, quincena, transferencia)', { req: true })}</div>
+    <input type="hidden" name="ids" value="${ids.join(',')}">
+    <div class="flex justify-end gap-2"><button type="button" data-act="cerrar-modal" class="px-4 py-2 rounded-xl border border-slate-300 font-semibold">Cancelar</button><button class="px-4 py-2 rounded-xl bg-emerald-700 text-white font-extrabold">✅ Marcar pagada</button></div></form>`);
+};
+FORMS['com-pagada'] = fd => conTarea('com-pagada', async () => {
+  const ids = String(fd.get('ids') || '').split(',').filter(Boolean); if (!ids.length) throw new Error('No hay pagos seleccionados.');
+  const fecha = fd.get('fecha'), ref = String(fd.get('referencia') || '').trim();
+  let n = 0;
+  for (let i = 0; i < ids.length; i += 200) { const { data, error } = await sb.rpc('marcar_comision_pagada', { p_pago_ids: ids.slice(i, i + 200), p_fecha: fecha, p_referencia: ref, p_origen: 'MANUAL' }); if (error) throw new Error(errMsg(error)); n += Number(data || 0); }
+  ids.forEach(id => { const p = S.pagos.find(x => x.id === id); if (p) Object.assign(p, { conciliado_aseguradora: true, comision_pagada_fecha: fecha, comision_pagada_ref: ref, comision_pagada_origen: 'MANUAL', comision_pagada_por: S.perfil.id }); });
+  ui.pagSel.clear(); cerrarModal(); toast(`${n} comisión(es) marcadas como pagadas.`);
+});
+ACC['com-espera'] = () => conTarea('com-espera', async () => {
+  const ids = [...ui.pagSel].filter(id => { const p = S.pagos.find(x => x.id === id); return p && p.conciliado_aseguradora; });
+  const { data, error } = await sb.rpc('desmarcar_comision_pagada', { p_pago_ids: ids }); if (error) throw new Error(errMsg(error));
+  ids.forEach(id => { const p = S.pagos.find(x => x.id === id); if (p) Object.assign(p, { conciliado_aseguradora: false, comision_pagada_fecha: null, comision_pagada_ref: null, comision_pagada_origen: null, comision_pagada_por: null }); });
+  ui.pagSel.clear(); toast(`${data || 0} comisión(es) devueltas a «En espera».`, 'info');
+});
+// Reporte de reclamo: comisiones en espera pasada la quincena siguiente, por aseguradora y moneda (sin mezclar CRC/USD).
+ACC['com-reclamo-xlsx'] = () => {
+  const lista = pagVisibles().filter(p => estadoComision(p) === 'RECLAMO').sort((a, b) => String(a.fecha_pago).localeCompare(String(b.fecha_pago)));
+  if (!lista.length) { toast('No hay comisiones pendientes para reclamar.', 'info'); return; }
+  const wb = XLSX.utils.book_new(), resumen = [];
+  const grupos = new Map();
+  lista.forEach(p => { const pol = S.polizas.find(x => x.id === p.poliza_id) || {}; const k = `${asegNombre(pol.aseguradora_id)}|${p.moneda === 'USD' ? 'USD' : 'CRC'}`; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push({ p, pol }); });
+  for (const [k, filas] of grupos) {
+    const [aseg, mon] = k.split('|');
+    const datos = filas.map(({ p, pol }) => ({
+      'Fecha pago cliente': fmtFecha(p.fecha_pago), 'Quincena límite': fmtFecha(finQuincenaSiguiente(p.fecha_pago)), 'Días': diffDaysISO(p.fecha_pago, getTodayISO()),
+      'N.º póliza': pol.numero_poliza || '', 'Asegurado': clienteDe(pol).nombre || '', 'Cédula': clienteDe(pol).cedula || '', 'Producto': lineaNombre(pol.linea_id), 'Recibo': p.referencia || '',
+      'Movimiento': p.tipo_movimiento || '', 'Moneda': mon, 'Prima cobrada': Number(p.monto || 0), 'Prima neta': Number(p.prima_neta || 0), '% comisión': Number(p.pct_comision || 0), 'Comisión bruta reclamada': Number(p.comision_bruta || 0), 'Intermediario': ownerNombre(p.owner_id)
+    }));
+    const total = roundMoney(filas.reduce((a, r) => a + Number(r.p.comision_bruta || 0), 0));
+    datos.push({ 'N.º póliza': 'TOTAL', 'Comisión bruta reclamada': total });
+    resumen.push({ Aseguradora: aseg, Moneda: mon, Pagos: filas.length, 'Comisión bruta reclamada': total });
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(datos), `${aseg.slice(0, 22)} ${mon}`.replace(/[\\/?*\[\]:]/g, ' ').slice(0, 31));
+  }
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(resumen), 'Resumen');
+  wb.SheetNames.unshift(wb.SheetNames.pop());
+  const nombre = `Reclamo_comisiones_${(S.sociedad && S.sociedad.codigo_sugese) || 'sociedad'}_${getTodayISO()}.xlsx`;
+  XLSX.writeFile(wb, nombre); toast(`Reporte de reclamo exportado: ${nombre}`);
 };
 ACC['pago-revertir'] = el => {
   const p = S.pagos.find(x => x.id === el.dataset.id); if (!p) return;
@@ -2751,7 +2969,7 @@ function ownerCaptura() {
 function filasCaptura() { const c = ui.cap; return c.filas.filter(f => !c.exCli.has(f.cliente.cedula) && !c.exPol.has(f.numeroPoliza)); }
 
 ARCHIVOS.vencimientos = async files => {
-  if (!ownerCaptura()) throw new Error('Primero crea un Intermediario en la sociedad (Parámetros → Usuarios).');
+  if (!getOwners().length) throw new Error('Primero crea un Intermediario en la sociedad (Parámetros → Usuarios).');
   const todasFilas = [], todosAvisos = [], nombres = [];
   for (const file of files) {
     const wb = await leerLibro(file);
@@ -2767,7 +2985,12 @@ ARCHIVOS.vencimientos = async files => {
     }
   }
   if (!todasFilas.length) throw new Error('No se encontraron filas válidas en los archivos seleccionados.');
-  ui.cap = { archivo: [...new Set(nombres)].join(' + '), filas: todasFilas, avisos: todosAvisos, exCli: new Set(), exPol: new Set(), reasignar: false };
+  const dep = depurarFilasVencimientos(todasFilas); dep.avisos.forEach(a => todosAvisos.unshift(a));
+  const idPend = resolverIdentificacionesDanadas(dep.filas);
+  const idAuto = dep.filas.filter(f => f.cliente.autoCorregida).length;
+  if (idAuto) todosAvisos.unshift(`${idAuto} fila(s) con identificación dañada en el archivo se reconocieron automáticamente (corrección guardada o póliza ya registrada).`);
+  ui.cap = { archivo: [...new Set(nombres)].join(' + '), filas: dep.filas, avisos: todosAvisos, exCli: new Set(), exPol: new Set(), reasignar: false, paso: 1, idPend, idCorr: {} };
+  if (idPend.length) setTimeout(() => toast(`URGENTE: ${idPend.length} asegurado(s) con la identificación dañada en el archivo. Corríjalos en la compuerta antes de continuar.`, 'error'), 50);
   toast(`${todasFilas.length} filas leídas de ${files.length} archivo(s).`, 'info');
 };
 CAMBIOS['cap-owner'] = el => { ui.capOwner = el.value; S.activoOwnerId = el.value; render(); };
@@ -2782,15 +3005,31 @@ ACC['cap-cli-todos'] = el => {
 };
 ACC['cap-pol-todos'] = el => {
   const c = ui.cap;
-  const polSoc = new Set(S.polizas.filter(p => p.sociedad_id === S.sociedadId).map(p => p.numero_poliza));
-  const nums = c.filas.filter(f => !polSoc.has(f.numeroPoliza)).map(f => f.numeroPoliza);
+  const nums = planificarImportacion(c.filas, ownerCaptura(), !!c.reasignar).nuevas.map(f => f.numeroPoliza);
   if (el.checked) nums.forEach(k => c.exPol.delete(k)); else nums.forEach(k => c.exPol.add(k));
   render();
 };
 ACC['cap-cancelar'] = () => { ui.cap = null; render(); };
+ACC['cap-paso'] = el => { if (Number(el.dataset.p) === 2 && (ui.cap.idPend || []).length) throw new Error('Corrija primero las identificaciones dañadas (alerta urgente).'); ui.cap.paso = Number(el.dataset.p) || 1; render(); };
+CAMBIOS['cap-idcorr'] = el => { ui.cap.idCorr[el.dataset.k] = el.value; };
+ACC['cap-idcorr-ok'] = () => {
+  const c = ui.cap; const listas = [], malas = [];
+  c.idPend.forEach(x => {
+    const v = sanitizeCedula(c.idCorr[x.clave] || '');
+    if (!v) return;
+    if (idDanada(v) || v.length < 9) { malas.push(x.nombre); return; }
+    c.filas.forEach(f => { if (f.cliente.idArchivo && claveIdDanada(f) === x.clave) f.cliente.cedula = v; });
+    listas.push(x.clave);
+  });
+  c.idPend = c.idPend.filter(x => !listas.includes(x.clave));
+  render();
+  if (malas.length) toast(`Identificación no válida para: ${malas.join(', ')} (mínimo 9 caracteres, sin notación científica).`, 'error');
+  else if (listas.length) toast(`${listas.length} identificación(es) corregidas. Quedarán reconocidas en las próximas cargas.`);
+};
 ACC['cap-aplicar'] = () => conTarea('cap', async () => {
   const owner = ownerCaptura();
   const plan = planificarImportacion(filasCaptura(), owner, !!ui.cap.reasignar);
+  if (plan.omitidas.some(o => o.motivo === 'Sin intermediario destino válido')) throw new Error('Elija el intermediario destino para las pólizas y asegurados nuevos.');
   const r = await aplicarImportacion(plan, owner);
   const numsEnReporte = new Set([...plan.nuevas, ...plan.actualizadas].map(f => f.numeroPoliza));
   S.polizas.forEach(p => {
@@ -2808,8 +3047,9 @@ function modalReciboIndividual(pref = {}) {
   const pDesde = pref.periodoPagoDesde || pref.fechaDesde || getTodayISO();
   const pHasta = pref.periodoPagoHasta || addMonthsISO(pDesde, 1);
   const formaDed = pref.formaPago || deducirFormaPagoPeriodo(pDesde, pHasta);
-  const vigDesde = pref.fechaDesde || pDesde;
-  const vigHasta = pref.fechaHasta || addMonthsISO(vigDesde, 12);
+  const noRenueva = lineaNoRenueva(pref.linea_id);
+  const vigDesde = noRenueva ? pDesde : (pref.fechaDesde || pDesde);
+  const vigHasta = noRenueva ? pHasta : (pref.fechaHasta || addMonthsISO(vigDesde, 12));
   const proxVenc = pref.proximoVencimiento || pHasta;
   const origenPago = ORIGENES_PAGO.includes(pref.origen) ? pref.origen : 'COMPROBANTE';
   const titulo = origenPago === 'CAJERO'
@@ -2834,13 +3074,15 @@ function modalReciboIndividual(pref = {}) {
           ${campo('fecha_pago', 'Fecha de Pago del Recibo', { tipo: 'date', req: true, val: pref.fechaPago || getTodayISO() })}
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          ${campo('cedula', 'Cédula / ID Asegurado', { req: true, val: pref.cedula || '' })}
+          ${campo('cedula', 'Cédula / ID Asegurado', { req: true, val: pref.cedula || '', extra: 'data-act-change="ri-cedula"' })}
           ${campo('asegurado', 'Nombre del Asegurado', { req: true, val: pref.asegurado || '' })}
           ${campo('telefono', 'Teléfono (8 dígitos)', { val: pref.telefono || '' })}
         </div>
+        <div id="ri-cli-card" class="text-[11px]">
+        </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           ${selectCampo('aseguradora_id', 'Aseguradora', S.cat.aseguradoras.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(a => [a.id, a.nombre]), asegId)}
-          ${selectCampo('linea_id', 'Línea / Ramo', [['', '— Seleccionar línea —']].concat(lineas.map(l => [l.id, `${l.ramo} — ${l.nombre}`])), pref.linea_id || '', false)}
+          ${selectCampo('linea_id', 'Línea / Ramo', [['', '— Seleccionar línea —']].concat(lineas.map(l => [l.id, `${l.ramo} — ${l.nombre}${l.renovable === false ? ' (no renueva)' : ''}`])), pref.linea_id || '', false, 'data-act-change="recibo-fechas"')}
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
           ${selectCampo('moneda', 'Moneda', [['CRC', 'CRC ₡'], ['USD', 'USD $']], pref.moneda || 'CRC')}
@@ -2856,12 +3098,12 @@ function modalReciboIndividual(pref = {}) {
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             ${campo('fecha_desde', 'Vigencia Contrato Desde', { tipo: 'date', req: true, val: vigDesde })}
-            ${campo('fecha_hasta', 'Vigencia Contrato Hasta (1 Año)', { tipo: 'date', req: true, val: vigHasta })}
+            ${campo('fecha_hasta', noRenueva ? 'Vigencia Hasta (= período del recibo, no renueva)' : 'Vigencia Contrato Hasta (1 Año)', { tipo: 'date', req: true, val: vigHasta })}
             ${campo('fecha_limite', 'Último día para pagar (Gracia)', { tipo: 'date', val: pref.fechaLimite || addBusinessDaysISO(proxVenc, 10) })}
           </div>
         </div>
-        ${esAdmin() ? selectCampo('owner_id', 'Cartera Intermediario destino', getOwners().map(o => [o.id, o.nombre]), ownerPorDefecto()) : `<input type="hidden" name="owner_id" value="${ownerPorDefecto()}">`}
-        ${modalBtns('Crear Póliza Nueva (1 Año) y Aplicar Primer Recibo')}
+        ${esAdmin() ? selectCampo('owner_id', 'Cartera Intermediario destino', ownerPorDefecto() ? getOwners().map(o => [o.id, o.nombre]) : ownerOptsElegir(), ownerPorDefecto()) : `<input type="hidden" name="owner_id" value="${ownerPorDefecto()}">`}
+        ${modalBtns('Crear Póliza y Aplicar Recibo')}
       </form>
     </div>
   `, 'max-w-3xl');
@@ -2874,7 +3116,7 @@ function prefDesdeFormRecibo(fd, pDesde, pHasta, forma) {
     aseguradora_id: fd.aseguradora_id, linea_id: fd.linea_id,
     moneda: fd.moneda, monto: fd.monto, formaPago: forma, tipoMovimiento: fd.tipo_movimiento, origen: fd.origen,
     periodoPagoDesde: pDesde, periodoPagoHasta: pHasta,
-    fechaDesde: pDesde, fechaHasta: addMonthsISO(pDesde, 12),
+    fechaDesde: pDesde, fechaHasta: lineaNoRenueva(fd.linea_id) ? pHasta : addMonthsISO(pDesde, 12),
     proximoVencimiento: pHasta, fechaLimite: addBusinessDaysISO(pHasta, 10)
   };
 }
@@ -2897,6 +3139,34 @@ ARCHIVOS['recibo-pdf'] = async files => {
   modalReciboIndividual(datos);
   toast(`Comprobante leído: Forma de pago "${datos.formaPago}", vigencia anual ${fmtFecha(datos.fechaDesde)} → ${fmtFecha(datos.fechaHasta)}.`, 'info');
 };
+// v4.3: al digitar la cédula se muestra si el asegurado ya existe (crear solo la póliza), es nuevo o está en otra cartera.
+function tarjetaClienteRecibo() {
+  const form = document.querySelector('form[data-form="recibo-ind"]'); const box = document.getElementById('ri-cli-card');
+  if (!form || !box) return;
+  const ced = sanitizeCedula(form.cedula.value), nom = form.asegurado, tel = form.telefono, sel = form.owner_id;
+  const enSoc = ced ? S.clientes.filter(c => c.sociedad_id === S.sociedadId && c.cedula === ced) : [];
+  // Sin intermediario elegido («Toda la sociedad»): se toma la cartera donde ya está el asegurado.
+  if (sel && !sel.value && enSoc[0]) sel.value = enSoc[0].owner_id;
+  const owner = sel ? sel.value : '';
+  const propio = enSoc.find(c => c.owner_id === owner);
+  const otro = !propio && enSoc[0];
+  [nom, tel].forEach(x => { if (x) { x.readOnly = false; x.classList.remove('bg-slate-100'); } });
+  if (!ced) { box.innerHTML = ''; return; }
+  const pols = c => S.polizas.filter(p => p.cliente_id === c.id).map(p => p.numero_poliza).slice(0, 6).join(', ');
+  if (propio) {
+    nom.value = propio.nombre || nom.value; if (tel) tel.value = propio.telefono || '';
+    [nom, tel].forEach(x => { if (x) { x.readOnly = true; x.classList.add('bg-slate-100'); } });
+    box.innerHTML = `<div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-300"><strong>✅ Asegurado existente</strong> — ${escapeHtml(propio.nombre)} • Tel. ${escapeHtml(propio.telefono || '—')} • Cartera ${escapeHtml(ownerNombre(propio.owner_id))}<div class="text-slate-600">Pólizas: ${escapeHtml(pols(propio) || 'ninguna')}. Se usan sus datos y solo se crea la póliza.</div></div>`;
+  } else if (otro) {
+    box.innerHTML = `<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300"><strong>⚠️ El asegurado está en otra cartera</strong> — ${escapeHtml(otro.nombre)} (${escapeHtml(ownerNombre(otro.owner_id))}). Pólizas: ${escapeHtml(pols(otro) || 'ninguna')}.
+      ${sel ? `<button type="button" data-act="ri-usar-cartera" data-owner="${otro.owner_id}" class="ml-2 px-2 py-1 rounded-lg bg-amber-600 text-white font-bold">Crear la póliza en esa cartera</button>` : ''}<div class="text-slate-600">Si sigue en la cartera elegida, el asegurado queda duplicado en dos carteras.</div></div>`;
+  } else {
+    box.innerHTML = `<div class="p-2.5 rounded-xl bg-sky-50 border border-sky-300"><strong>🆕 Asegurado nuevo</strong> — se crearán el asegurado y la póliza.</div>`;
+  }
+}
+CAMBIOS['ri-cedula'] = () => tarjetaClienteRecibo();
+ACC['ri-usar-cartera'] = el => { const f = document.querySelector('form[data-form="recibo-ind"]'); if (f && f.owner_id) { f.owner_id.value = el.dataset.owner; tarjetaClienteRecibo(); } };
+document.addEventListener('change', e => { if (e.target && e.target.name === 'owner_id' && e.target.form && e.target.form.dataset.form === 'recibo-ind') tarjetaClienteRecibo(); });
 FORMS['recibo-ind'] = fd => conTarea('recibo-ind', async () => {
   const owner = fd.get('owner_id'); const dueno = S.cat.perfiles.find(x => x.id === owner);
   if (!dueno) throw new Error('Selecciona una cartera válida.');
@@ -2908,9 +3178,11 @@ FORMS['recibo-ind'] = fd => conTarea('recibo-ind', async () => {
 
   const pDesde = fd.get('periodo_pago_desde') || fd.get('fecha_desde');
   const pHasta = fd.get('periodo_pago_hasta') || addMonthsISO(pDesde, mesesCiclo(fd.get('forma_pago')));
-  const vigDesde = fd.get('fecha_desde') || pDesde;
-  const vigHasta = fd.get('fecha_hasta') || addMonthsISO(vigDesde, 12);
-  const tipoMov = fd.get('tipo_movimiento') || 'Emisión';
+  const noRenueva = lineaNoRenueva(fd.get('linea_id'));
+  const vigDesde = noRenueva ? pDesde : (fd.get('fecha_desde') || pDesde);
+  const vigHasta = noRenueva ? pHasta : (fd.get('fecha_hasta') || addMonthsISO(vigDesde, 12));
+  // v4.3: en pólizas INS de 16 caracteres el módulo del número manda sobre el formulario (00 = Emisión).
+  const tipoMov = numPol.length === 16 && /^\d{2}$/.test(numPol.slice(-2)) ? (numPol.slice(-2) === '00' ? 'Emisión' : 'Renovación') : (fd.get('tipo_movimiento') || 'Emisión');
   const modPol = numPol.length === 16 ? numPol.slice(-2) : (tipoMov === 'Emisión' ? '00' : '01');
   const origenPago = ORIGENES_PAGO.includes(fd.get('origen')) ? fd.get('origen') : 'COMPROBANTE';
 
@@ -2958,19 +3230,28 @@ VISTAS.capturas = () => {
   if (c) {
     const owner = ownerCaptura(), filas = filasCaptura(), plan = planificarImportacion(filas, owner, !!c.reasignar);
     const todosCli = new Map(); c.filas.forEach(f => { const ya = S.clientes.some(x => x.owner_id === owner && x.cedula === f.cliente.cedula); if (f.cliente.cedula && !ya) todosCli.set(f.cliente.cedula, f.cliente); });
-    const polSoc = new Set(S.polizas.filter(p => p.sociedad_id === S.sociedadId).map(p => p.numero_poliza));
-    const polNuevas = c.filas.filter(f => !polSoc.has(f.numeroPoliza));
+    const planTodo = planificarImportacion(c.filas, owner, !!c.reasignar);
+    const polNuevas = planTodo.nuevas;
+    const porIdPol = new Map(S.polizas.map(p => [p.id, p]));
     const allCliOk = todosCli.size > 0 && [...todosCli.keys()].every(k => !c.exCli.has(k));
     const allPolOk = polNuevas.length > 0 && polNuevas.every(f => !c.exPol.has(f.numeroPoliza));
     const tile = (n, t, col) => `<div class="p-3 rounded-xl ${col} text-center"><div class="text-2xl font-black tabular-nums">${n}</div><div class="text-[11px] font-bold">${t}</div></div>`;
     gate = `<div class="bg-white rounded-2xl border-2 border-amber-300 p-4 shadow-sm space-y-4"><div><h2 class="text-sm font-extrabold text-slate-900">🛡️ Compuerta de pre-verificación antes de incorporar a la BD</h2><p class="text-xs text-slate-500">${escapeHtml(c.archivo)}</p></div>
      <div class="grid grid-cols-2 md:grid-cols-4 gap-3">${tile(plan.nuevas.length, 'Pólizas nuevas', 'bg-emerald-50')}${tile(plan.actualizadas.length, 'Se actualizan', 'bg-blue-50')}${tile(plan.clientesNuevos.size, 'Asegurados nuevos', 'bg-violet-50')}${tile(plan.omitidas.length + c.avisos.length, 'Avisos / omitidas', 'bg-amber-50')}</div>
      ${plan.repartidasOtrasCarteras > 0 ? `<div class="p-3 rounded-xl bg-cyan-50 border border-cyan-300 text-xs text-cyan-950 space-y-1.5"><div class="font-extrabold">🔀 Reparto Automático Multi-Cartera: ${plan.repartidasOtrasCarteras} póliza(s) ya existen en otros intermediarios de esta sociedad y se actualizarán automáticamente en su cartera actual.</div><label class="flex items-center gap-2 font-bold"><input type="checkbox" data-act="cap-reasignar" ${c.reasignar ? 'checked' : ''}> Forzar traslado de esas pólizas existentes a ${escapeHtml(ownerNombre(owner))}</label></div>` : ''}
-     ${esAdmin() ? `<div><label class="block text-xs font-bold text-slate-700 mb-1">Intermediario destino para pólizas y asegurados NUEVOS</label><select data-act-change="cap-owner" class="${INPUT} md:w-96">${getOwners().map(o => `<option value="${o.id}" ${o.id === owner ? 'selected' : ''}>${escapeHtml(o.nombre)}</option>`).join('')}</select></div>` : `<p class="text-xs text-slate-600">Cartera destino: <strong>${escapeHtml(ownerNombre(owner))}</strong></p>`}
+     ${esAdmin() ? `<div><label class="block text-xs font-bold text-slate-700 mb-1">Intermediario destino para pólizas y asegurados NUEVOS</label><select data-act-change="cap-owner" class="${INPUT} md:w-96">${owner ? '' : '<option value="">— Elija el intermediario destino —</option>'}${getOwners().map(o => `<option value="${o.id}" ${o.id === owner ? 'selected' : ''}>${escapeHtml(o.nombre)}</option>`).join('')}</select></div>` : `<p class="text-xs text-slate-600">Cartera destino: <strong>${escapeHtml(ownerNombre(owner))}</strong></p>`}
      ${c.avisos.length ? `<ul class="text-[11px] text-amber-800 list-disc pl-5">${c.avisos.slice(0, 6).map(a => `<li>${escapeHtml(a)}</li>`).join('')}${c.avisos.length > 6 ? `<li>… y ${c.avisos.length - 6} avisos más</li>` : ''}</ul>` : ''}
-     <div class="grid lg:grid-cols-2 gap-4"><div class="border border-slate-200 rounded-xl overflow-auto max-h-80"><div class="px-3 py-2 bg-slate-50 text-[11px] font-extrabold uppercase flex items-center gap-2"><input type="checkbox" data-act="cap-cli-todos" ${allCliOk ? 'checked' : ''}><span>Asegurados nuevos (${todosCli.size})</span></div><table class="w-full text-xs"><tbody class="divide-y">${[...todosCli.values()].slice(0, 200).map(k => `<tr><td class="px-2 py-1.5"><input type="checkbox" data-act="cap-cli" data-k="${escapeHtml(k.cedula)}" ${c.exCli.has(k.cedula) ? '' : 'checked'}></td><td class="px-2 py-1.5 font-mono">${escapeHtml(k.cedula)}</td><td class="px-2 py-1.5">${escapeHtml(k.nombre || '')}</td><td class="px-2 py-1.5 font-mono">${escapeHtml(k.telefono || '—')}</td></tr>`).join('') || '<tr><td class="p-3 text-slate-400">Ninguno</td></tr>'}</tbody></table></div>
-      <div class="border border-slate-200 rounded-xl overflow-auto max-h-80"><div class="px-3 py-2 bg-slate-50 text-[11px] font-extrabold uppercase flex items-center gap-2"><input type="checkbox" data-act="cap-pol-todos" ${allPolOk ? 'checked' : ''}><span>Pólizas nuevas (${polNuevas.length})</span></div><table class="w-full text-xs"><tbody class="divide-y">${polNuevas.slice(0, 200).map(f => `<tr><td class="px-2 py-1.5"><input type="checkbox" data-act="cap-pol" data-k="${escapeHtml(f.numeroPoliza)}" ${c.exPol.has(f.numeroPoliza) ? '' : 'checked'}></td><td class="px-2 py-1.5 font-mono">${escapeHtml(f.numeroPoliza)}</td><td class="px-2 py-1.5">${escapeHtml(f.ramo || '')}<div class="text-[10px] text-slate-500">${f.tipoMovimiento}</div></td><td class="px-2 py-1.5 font-mono text-[11px]">${fmtFecha(f.fechaVencimiento)}</td><td class="px-2 py-1.5 text-right tabular-nums">${fmtMonto(f.prima, f.moneda)}</td></tr>`).join('') || '<tr><td class="p-3 text-slate-400">Ninguna</td></tr>'}</tbody></table></div></div>
-     <div class="flex gap-2"><button data-act="cap-aplicar" ${ocupado('cap') || !filas.length ? 'disabled' : ''} class="px-4 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-extrabold disabled:opacity-50">${ocupado('cap') ? 'Guardando…' : '✔ Confirmar e incorporar a la base de datos'}</button><button data-act="cap-cancelar" class="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold">Cancelar</button></div></div>`;
+     ${(c.idPend || []).length ? `<div class="p-3 rounded-xl bg-rose-50 border-2 border-rose-500 space-y-2"><div class="text-sm font-black text-rose-900">🚨 URGENTE: ${c.idPend.length} asegurado(s) con la identificación dañada en el archivo</div>
+       <p class="text-[11px] text-rose-900">El archivo trae la cédula como texto en notación científica y perdió dígitos. Digite la identificación completa; queda guardada y en las próximas cargas se reconoce sola. No se puede continuar hasta corregirlas.</p>
+       <table class="w-full text-xs bg-white rounded-lg"><thead class="text-[10px] uppercase text-slate-500"><tr><th class="px-2 py-1 text-left">Asegurado</th><th class="px-2 py-1 text-left">Valor en el archivo</th><th class="px-2 py-1 text-left">Pólizas</th><th class="px-2 py-1 text-left">Identificación correcta</th></tr></thead><tbody class="divide-y">${c.idPend.map(x => `<tr><td class="px-2 py-1.5 font-bold">${escapeHtml(x.nombre)}</td><td class="px-2 py-1.5 font-mono text-rose-700">${escapeHtml(x.raw)}</td><td class="px-2 py-1.5 font-mono text-[11px]">${escapeHtml(x.polizas.join(', '))}</td><td class="px-2 py-1.5"><input data-act-change="cap-idcorr" data-k="${escapeHtml(x.clave)}" value="${escapeHtml(c.idCorr[x.clave] || '')}" placeholder="Ej. 155812345678" class="w-44 px-2 py-1 rounded-lg border border-rose-300 font-mono"></td></tr>`).join('')}</tbody></table>
+       <button data-act="cap-idcorr-ok" class="px-3 py-1.5 rounded-xl bg-rose-700 text-white text-xs font-extrabold">✔ Aplicar correcciones</button></div>` : ''}
+     ${(c.paso || 1) === 1 ? `<div class="border border-slate-200 rounded-xl overflow-auto max-h-96"><div class="px-3 py-2 bg-violet-50 text-[11px] font-extrabold uppercase flex items-center gap-2 sticky top-0"><input type="checkbox" data-act="cap-cli-todos" ${allCliOk ? 'checked' : ''}><span>Paso 1 de 2 — Asegurados nuevos (${todosCli.size})</span><span class="normal-case font-semibold text-slate-500">Desmarcar un asegurado excluye también sus pólizas.</span></div><table class="w-full text-xs"><tbody class="divide-y">${[...todosCli.values()].slice(0, 200).map(k => `<tr><td class="px-2 py-1.5"><input type="checkbox" data-act="cap-cli" data-k="${escapeHtml(k.cedula)}" ${c.exCli.has(k.cedula) ? '' : 'checked'}></td><td class="px-2 py-1.5 font-mono">${escapeHtml(k.cedula)}</td><td class="px-2 py-1.5">${escapeHtml(k.nombre || '')}</td><td class="px-2 py-1.5 font-mono">${escapeHtml(k.telefono || '—')}</td></tr>`).join('') || '<tr><td class="p-3 text-slate-400">Ninguno</td></tr>'}</tbody></table></div>
+     <div class="flex gap-2"><button data-act="cap-paso" data-p="2" ${(c.idPend || []).length ? 'disabled title="Corrija primero las identificaciones dañadas"' : ''} class="px-4 py-2.5 rounded-xl bg-violet-700 text-white text-xs font-extrabold disabled:opacity-40">✔ Confirmar asegurados y continuar a pólizas →</button><button data-act="cap-cancelar" class="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold">Cancelar</button></div></div>`
+     : `<div class="grid lg:grid-cols-2 gap-4"><div class="border border-slate-200 rounded-xl overflow-auto max-h-96"><div class="px-3 py-2 bg-emerald-50 text-[11px] font-extrabold uppercase flex items-center gap-2 sticky top-0"><input type="checkbox" data-act="cap-pol-todos" ${allPolOk ? 'checked' : ''}><span>Paso 2 de 2 — Pólizas nuevas (${polNuevas.length})</span></div><table class="w-full text-xs"><tbody class="divide-y">${polNuevas.slice(0, 200).map(f => `<tr><td class="px-2 py-1.5"><input type="checkbox" data-act="cap-pol" data-k="${escapeHtml(f.numeroPoliza)}" ${c.exPol.has(f.numeroPoliza) ? '' : 'checked'}></td><td class="px-2 py-1.5 font-mono">${escapeHtml(f.numeroPoliza)}</td><td class="px-2 py-1.5">${escapeHtml(f.ramo || '')}<div class="text-[10px] text-slate-500">${f.tipoMovimiento}</div></td><td class="px-2 py-1.5 font-mono text-[11px]">${fmtFecha(f.fechaVencimiento)}</td><td class="px-2 py-1.5 text-right tabular-nums">${fmtMonto(f.prima, f.moneda)}</td></tr>`).join('') || '<tr><td class="p-3 text-slate-400">Ninguna</td></tr>'}</tbody></table></div>
+      <div class="border border-slate-200 rounded-xl overflow-auto max-h-96"><div class="px-3 py-2 bg-blue-50 text-[11px] font-extrabold uppercase sticky top-0">Pólizas que se actualizan (${plan.actualizadas.length})</div><table class="w-full text-xs"><thead class="text-[10px] text-slate-500"><tr><th class="px-2 py-1 text-left">Póliza</th><th class="px-2 py-1 text-left">Asegurado</th><th class="px-2 py-1 text-left">Vence antes → ahora</th></tr></thead><tbody class="divide-y">${plan.actualizadas.slice(0, 300).map(f => { const ex = porIdPol.get(f._exId) || {}; const cambioNum = ex.numero_poliza && ex.numero_poliza !== f.numeroPoliza; return `<tr><td class="px-2 py-1.5 font-mono">${escapeHtml(f.numeroPoliza)}${cambioNum ? `<div class="text-[10px] text-amber-700">antes ${escapeHtml(ex.numero_poliza)}</div>` : ''}</td><td class="px-2 py-1.5">${escapeHtml(f.cliente.nombre || '')}</td><td class="px-2 py-1.5 font-mono text-[11px]">${fmtFecha(ex.fecha_vencimiento)} → <strong>${fmtFecha(f.fechaVencimiento)}</strong></td></tr>`; }).join('') || '<tr><td class="p-3 text-slate-400">Ninguna</td></tr>'}</tbody></table></div></div>
+     ${plan.revisarNoRenueva.length ? `<div class="p-3 rounded-xl bg-amber-50 border border-amber-300 text-[11px] text-amber-950"><div class="font-extrabold">⚠️ ${plan.revisarNoRenueva.length} póliza(s) de productos que no renuevan vienen en el listado de vencimientos — revisar</div><div>Se cargan igual y su historial queda marcado para revisión. Si el producto sí renueva, corríjalo en Parámetros → Productos y Líneas.</div><ul class="list-disc pl-5 mt-1">${plan.revisarNoRenueva.slice(0, 50).map(f => `<li><span class="font-mono">${escapeHtml(f.numeroPoliza)}</span> — ${escapeHtml(lineaNombre(f._lineaId))} • ${escapeHtml(f.cliente.nombre || '')}</li>`).join('')}</ul></div>` : ''}
+     ${plan.omitidas.length ? `<details ${plan.omitidas.some(o => /notación científica/.test(o.motivo)) ? 'open' : ''} class="text-[11px] text-amber-900"><summary class="cursor-pointer font-bold">${plan.omitidas.length} fila(s) omitidas</summary><ul class="list-disc pl-5 mt-1">${plan.omitidas.slice(0, 100).map(o => `<li><span class="font-mono">${escapeHtml(o.fila.numeroPoliza)}</span>: ${escapeHtml(o.motivo)}</li>`).join('')}</ul></details>` : ''}
+     <div class="flex gap-2"><button data-act="cap-paso" data-p="1" class="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold">← Volver a asegurados</button><button data-act="cap-aplicar" ${ocupado('cap') || !filas.length ? 'disabled' : ''} class="px-4 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-extrabold disabled:opacity-50">${ocupado('cap') ? 'Guardando…' : '✔ Confirmar pólizas e incorporar a la base de datos'}</button><button data-act="cap-cancelar" class="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold">Cancelar</button></div></div>`}`;
   }
   const card = (t, sub, inp) => `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between"><div><div class="text-sm font-extrabold text-slate-900">${t}</div><p class="text-[11px] text-slate-500 mb-3">${sub}</p></div><div>${inp}</div></div>`;
   const file = (k, ac, multi) => `<input type="file" data-file="${k}" accept="${ac}" ${multi ? 'multiple' : ''} class="text-xs">`;
@@ -3150,8 +3431,9 @@ ACC['ccom-guardar'] = el => conTarea('ccom-save', async () => {
   let marcados = 0;
   if (estado === 'CERRADA') {
     const ids = [...new Set(cc.items.filter(it => it.escenario === 'CUADRADO' || it.estadoResolucion === 'APROBADO').flatMap(it => (it.pagosPol || []).map(pg => pg.id)))].filter(id => { const pg = S.pagos.find(x => x.id === id); return pg && !pg.conciliado_aseguradora; });
-    for (let i = 0; i < ids.length; i += 200) { const { error } = await sb.rpc('marcar_pagos_conciliados', { p_pago_ids: ids.slice(i, i + 200) }); if (error) throw new Error(errMsg(error)); }
-    ids.forEach(id => { const pg = S.pagos.find(x => x.id === id); if (pg) pg.conciliado_aseguradora = true; }); marcados = ids.length;
+    const refRep = `Reporte INS ${cc.periodo || ''} (${cc.archivo})`.slice(0, 240);
+    for (let i = 0; i < ids.length; i += 200) { const { error } = await sb.rpc('marcar_comision_pagada', { p_pago_ids: ids.slice(i, i + 200), p_fecha: fechaCorte, p_referencia: refRep, p_origen: 'REPORTE_INS' }); if (error) throw new Error(errMsg(error)); }
+    ids.forEach(id => { const pg = S.pagos.find(x => x.id === id); if (pg) Object.assign(pg, { conciliado_aseguradora: true, comision_pagada_fecha: fechaCorte, comision_pagada_ref: refRep, comision_pagada_origen: 'REPORTE_INS' }); }); marcados = ids.length;
   }
   cc.guardadaId = cid; cc.guardadaEstado = estado;
   toast(estado === 'CERRADA' ? `Conciliación cerrada: ${marcados} pago(s) marcados como conciliados.` : 'Borrador de conciliación guardado.');
@@ -3299,7 +3581,14 @@ VISTAS.conciliacion = () => {
   const aplicadosItems = c.items.filter(i => i.estado === 'DUPLICADO' || i.estado === 'INCOMPLETO' || i.estado === 'DESESTIMADO');
   const listosItems = c.items.filter(i => i.estado === 'LISTO');
   const listosMarcados = listosItems.filter(i => !c.excl.has(i.recibo));
-  const multiOk = multipolizas.filter(i => i.polizasEncontradas.some(x => Number(c.montos[i.recibo + '|' + x.poliza.id]) > 0));
+  // v4.3 multipóliza: montos precargados con la prima de vencimientos; casilla por póliza y por recibo; se marca solo si cuadra.
+  c.multiSel = c.multiSel || new Set(); c.multiPolOff = c.multiPolOff || new Set(); c.multiIni = c.multiIni || new Set();
+  multipolizas.forEach(i => {
+    if (c.multiIni.has(i.recibo)) return; c.multiIni.add(i.recibo);
+    i.polizasEncontradas.forEach(x => { const k = i.recibo + '|' + x.poliza.id; if (c.montos[k] === undefined || c.montos[k] === '') c.montos[k] = String(roundMoney(Number(x.poliza.prima_total || 0))); });
+    if (multiCuadra(i, c)) c.multiSel.add(i.recibo);
+  });
+  const multiOk = multipolizas.filter(i => c.multiSel.has(i.recibo) && multiSuma(i, c) > 0);
 
   const counts = { SIN_PAGO: vencSinPago.length, NO_ENCONTRADA: noEncontradas.length, MULTIPOLIZA: multipolizas.length, APLICADOS: aplicadosItems.length, LISTO: listosItems.length };
   let tablaHtml = '';
@@ -3319,7 +3608,7 @@ VISTAS.conciliacion = () => {
     const allListoChecked = listosItems.length > 0 && listosItems.every(i => !c.excl.has(i.recibo));
     const selNE = sub === 'NO_ENCONTRADA';
     const allNEChecked = selNE && noEncontradas.length > 0 && noEncontradas.every(i => ui.concSel.has(i.recibo));
-    tablaHtml = `${selNE && ui.concSel.size ? `<div class="px-4 py-2 bg-amber-50 border-b border-amber-200 flex items-center justify-between text-xs"><span><strong>${ui.concSel.size}</strong> recibo(s) seleccionados</span><button data-act="conc-desestimar-lote" class="px-3 py-1.5 rounded-lg bg-slate-700 text-white font-extrabold">🚫 Desestimar seleccionados (ajenos a cartera)</button></div>` : ''}<table class="w-full text-left text-xs">${thSort('conc-l', [sub === 'LISTO' ? `<input type="checkbox" data-act="conc-todos" ${allListoChecked ? 'checked' : ''}>` : (selNE ? `<input type="checkbox" data-act="conc-ne-todos" ${allNEChecked ? 'checked' : ''}>` : 'Sel.'), { k: 'recibo', l: 'Recibo / ID' }, { k: 'cliente', l: 'Asegurado' }, { k: 'fecha', l: 'Fecha pago' }, { k: 'monto', l: 'Monto recibo', right: true }, { k: 'motivo', l: 'Motivo / Diagnóstico' }, '>Subsanación / Detalle'])}<tbody class="divide-y divide-slate-100">
+    tablaHtml = `${selNE && ui.concSel.size ? `<div class="px-4 py-2 bg-amber-50 border-b border-amber-200 flex items-center justify-between text-xs"><span><strong>${ui.concSel.size}</strong> recibo(s) seleccionados</span><button data-act="conc-desestimar-lote" class="px-3 py-1.5 rounded-lg bg-slate-700 text-white font-extrabold">🚫 Desestimar seleccionados (ajenos a cartera)</button></div>` : ''}<table class="w-full text-left text-xs">${thSort('conc-l', [sub === 'LISTO' ? `<input type="checkbox" data-act="conc-todos" ${allListoChecked ? 'checked' : ''}>` : sub === 'MULTIPOLIZA' ? `<input type="checkbox" data-act="conc-multi-todos" ${multipolizas.length && multipolizas.every(i => c.multiSel.has(i.recibo)) ? 'checked' : ''}>` : (selNE ? `<input type="checkbox" data-act="conc-ne-todos" ${allNEChecked ? 'checked' : ''}>` : 'Sel.'), { k: 'recibo', l: 'Recibo / ID' }, { k: 'cliente', l: 'Asegurado' }, { k: 'fecha', l: 'Fecha pago' }, { k: 'monto', l: 'Monto recibo', right: true }, { k: 'motivo', l: 'Motivo / Diagnóstico' }, '>Subsanación / Detalle'])}<tbody class="divide-y divide-slate-100">
       ${pg.filas.length ? pg.filas.map(i => {
         let det = '';
         if (i.estado === 'LISTO') {
@@ -3328,14 +3617,17 @@ VISTAS.conciliacion = () => {
             <div class="text-[11px] text-slate-500">${escapeHtml(clienteDe(p).nombre || '')} • prima ${fmtMonto(p.prima_total, p.moneda)}${Math.abs(i.diferenciaPct || 0) > 0 ? ` • <span class="text-amber-700 font-bold">dif. ${i.diferenciaPct > 0 ? '+' : ''}${i.diferenciaPct}%</span>` : ''}</div>
             <label class="inline-flex items-center gap-1 mt-1 text-[10px] font-bold text-slate-600"><input type="checkbox" data-act="conc-ajuste" data-k="${escapeHtml(i.recibo)}" ${c.soloAjuste.has(i.recibo) ? 'checked' : ''}> Endoso / Ajuste (no avanzar venc.)</label>`;
         } else if (i.estado === 'MULTIPOLIZA') {
-          det = i.polizasEncontradas.map(x => `<div class="flex items-center justify-end gap-2 mb-1"><span class="font-mono text-[11px]">${escapeHtml(x.poliza.numero_poliza)}</span><input type="number" step="0.01" data-act-change="conc-monto" data-k="${escapeHtml(i.recibo + '|' + x.poliza.id)}" value="${escapeHtml(c.montos[i.recibo + '|' + x.poliza.id] ?? '')}" placeholder="Monto" class="w-28 px-2 py-1 rounded-lg border border-slate-300 text-xs"></div>`).join('');
+          const suma = multiSuma(i, c), dif = roundMoney(suma - Number(i.montoRecibo || 0));
+          det = i.polizasEncontradas.map(x => { const k = i.recibo + '|' + x.poliza.id; return `<div class="flex items-center justify-end gap-2 mb-1"><input type="checkbox" data-act="conc-multi-pol" data-k="${escapeHtml(k)}" ${c.multiPolOff.has(k) ? '' : 'checked'}><span class="font-mono text-[11px]">${escapeHtml(x.poliza.numero_poliza)}</span><span class="text-[10px] text-slate-500 max-w-[140px] truncate" title="${escapeHtml(x.poliza.referencia || '')}">${escapeHtml(x.poliza.referencia || clienteDe(x.poliza).nombre || '')}</span><input type="number" step="0.01" data-act-change="conc-monto" data-k="${escapeHtml(k)}" value="${escapeHtml(c.montos[k] ?? '')}" placeholder="Monto" class="w-28 px-2 py-1 rounded-lg border border-slate-300 text-xs text-right"></div>`; }).join('')
+            + `<div class="text-[11px] font-bold ${Math.abs(dif) <= 1 ? 'text-emerald-700' : 'text-amber-700'}">Suma ${fmtMonto(suma, i.moneda)} • ${Math.abs(dif) <= 1 ? '✓ Cuadra con el recibo' : `Diferencia ${fmtMonto(dif, i.moneda)}`}</div>`
+            + (i.polizasEncontradas.length ? '' : '<div class="text-[11px] text-rose-700">Ninguna póliza del recibo está en la cartera.</div>');
         } else if (i.estado === 'NO_ENCONTRADA') {
           det = `<div class="font-mono text-[10px] text-slate-600 mb-1">Póliza: ${escapeHtml((i.polizaTokens || []).join(', ') || 'Sin número')}</div><button data-act="conc-subsanar" data-recibo="${escapeHtml(i.recibo)}" class="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold">🔧 Subsanar (3 vías)</button>`;
         } else {
           det = `<div class="text-[11px] text-slate-600">${escapeHtml(i.nota || '')}</div>`;
         }
         return `<tr class="hover:bg-slate-50">
-          <td class="px-3 py-2.5">${i.estado === 'LISTO' ? `<input type="checkbox" data-act="conc-excl" data-k="${escapeHtml(i.recibo)}" ${c.excl.has(i.recibo) ? '' : 'checked'}>` : (i.estado === 'NO_ENCONTRADA' ? `<input type="checkbox" data-act="conc-ne-sel" data-k="${escapeHtml(i.recibo)}" ${ui.concSel.has(i.recibo) ? 'checked' : ''}>` : '—')}</td>
+          <td class="px-3 py-2.5">${i.estado === 'LISTO' ? `<input type="checkbox" data-act="conc-excl" data-k="${escapeHtml(i.recibo)}" ${c.excl.has(i.recibo) ? '' : 'checked'}>` : i.estado === 'MULTIPOLIZA' ? `<input type="checkbox" data-act="conc-multi" data-k="${escapeHtml(i.recibo)}" ${c.multiSel.has(i.recibo) ? 'checked' : ''}>` : (i.estado === 'NO_ENCONTRADA' ? `<input type="checkbox" data-act="conc-ne-sel" data-k="${escapeHtml(i.recibo)}" ${ui.concSel.has(i.recibo) ? 'checked' : ''}>` : '—')}</td>
           <td class="px-3 py-2.5 font-mono text-[11px] font-bold">${escapeHtml(i.recibo)}<div class="font-normal text-slate-500">${escapeHtml(i.idCliente || '')}</div></td>
           <td class="px-3 py-2.5">${escapeHtml(i.clienteNombre || '—')}</td>
           <td class="px-3 py-2.5 font-mono">${fmtFecha(i.fechaPago)}</td>
@@ -3365,6 +3657,11 @@ ACC['conc-excl'] = el => { const s = ui.concil.excl, k = el.dataset.k; if (el.ch
 ACC['conc-ajuste'] = el => { const s = ui.concil.soloAjuste, k = el.dataset.k; if (el.checked) s.add(k); else s.delete(k); render(); };
 ACC['conc-todos'] = el => { const c = ui.concil; c.items.filter(i => i.estado === 'LISTO').forEach(i => { if (el.checked) c.excl.delete(i.recibo); else c.excl.add(i.recibo); }); render(); };
 CAMBIOS['conc-monto'] = el => { ui.concil.montos[el.dataset.k] = el.value; render(); };
+function multiSuma(i, c) { return roundMoney(i.polizasEncontradas.reduce((a, x) => { const k = i.recibo + '|' + x.poliza.id; return a + (c.multiPolOff && c.multiPolOff.has(k) ? 0 : Number(c.montos[k] || 0)); }, 0)); }
+function multiCuadra(i, c) { return i.polizasEncontradas.length > 0 && Math.abs(multiSuma(i, c) - Number(i.montoRecibo || 0)) <= 1; }
+ACC['conc-multi'] = el => { const s = ui.concil.multiSel; if (el.checked) s.add(el.dataset.k); else s.delete(el.dataset.k); render(); };
+ACC['conc-multi-pol'] = el => { const s = ui.concil.multiPolOff; if (el.checked) s.delete(el.dataset.k); else s.add(el.dataset.k); render(); };
+ACC['conc-multi-todos'] = el => { const c = ui.concil; c.items.filter(i => i.estado === 'MULTIPOLIZA').forEach(i => { if (el.checked) c.multiSel.add(i.recibo); else c.multiSel.delete(i.recibo); }); render(); };
 
 ACC['conc-subsanar'] = el => {
   const item = ui.concil.items.find(x => x.recibo === el.dataset.recibo); if (!item) return;
@@ -3425,7 +3722,7 @@ ACC['conc-aplicar'] = () => conTarea('conc', async () => {
   for (const i of c.items) {
     const trabajos = [];
     if (i.estado === 'LISTO' && !c.excl.has(i.recibo)) trabajos.push([i.polizasEncontradas[0].poliza, i.montoRecibo, i.recibo]);
-    if (i.estado === 'MULTIPOLIZA') i.polizasEncontradas.forEach((x, idx) => { const m = roundMoney(c.montos[i.recibo + '|' + x.poliza.id]); if (m > 0) trabajos.push([x.poliza, m, `${i.recibo}-${idx + 1}`]); });
+    if (i.estado === 'MULTIPOLIZA' && c.multiSel && c.multiSel.has(i.recibo)) i.polizasEncontradas.forEach((x, idx) => { const k = i.recibo + '|' + x.poliza.id; if (c.multiPolOff && c.multiPolOff.has(k)) return; const m = roundMoney(c.montos[k]); if (m > 0) trabajos.push([x.poliza, m, `${i.recibo}-${idx + 1}`]); });
     for (const [pol, monto, ref] of trabajos) {
       try {
         const polActual = S.polizas.find(p => p.id === pol.id) || pol;
@@ -3835,12 +4132,12 @@ VISTAS.parametros = () => {
   ];
   if (esAdmin()) {
     tabs.push(
-      ['comisiones', '💰 Comisiones e IVA (13%)'],
-      ['usuarios', '👥 Usuarios y % Admin.'],
+      ['comisiones', '📦 Productos y Líneas'],
+      ['usuarios', '👥 Usuarios'],
       ['cuentas', '🏦 Aseguradoras y Cuentas'],
       ['whatsapp', '📲 WhatsApp Desktop'],
       ['bccr', '💱 Tipo Cambio BCCR'],
-      ['traspasos', '🔄 Traspasos de Cartera'],
+      ['traspasos', '🔄 Migración de Agente y Cartera'],
       ['padron', '🧑‍💼 Padrón Intermediarios']
     );
   }
@@ -4285,7 +4582,6 @@ function modalEditarUsuario(u, v = {}) {
     <div class="flex flex-wrap gap-4 pt-1">
       <label class="inline-flex items-center gap-2 text-xs font-bold text-cyan-900 cursor-pointer"><input type="checkbox" name="es_agente" ${(v.es_agente !== undefined ? v.es_agente : u.es_agente) ? 'checked' : ''}> Doble función (cartera propia)</label>
       <label class="inline-flex items-center gap-2 text-xs font-bold text-emerald-900 cursor-pointer"><input type="checkbox" name="activo" ${(v.activo !== undefined ? v.activo : u.activo) ? 'checked' : ''}> Usuario activo</label>
-      ${esSuper() ? `<label class="inline-flex items-center gap-2 text-xs font-bold text-amber-900 cursor-pointer"><input type="checkbox" name="modo_prueba" ${(v.modo_prueba !== undefined ? v.modo_prueba : u.modo_prueba) ? 'checked' : ''}> Modo prueba</label>` : ''}
     </div>
     ${modalBtns('Guardar cambios')}
   </form>`, 'max-w-2xl');
@@ -4336,7 +4632,7 @@ FORMS['usr-editar'] = fd => conTarea('usr-ed', async () => {
     agente_id: rolNuevo === 'ASISTENTE' ? (fd.get('agente_id') || null) : null,
     activo: fd.get('activo') === 'on'
   };
-  if (esSuper()) campos.modo_prueba = fd.get('modo_prueba') === 'on';
+  if (esSuper()) campos.modo_prueba = false; // v4.3: el modo de prueba es solo por sesión
   if (!campos.nombre) throw new Error('El nombre es obligatorio.');
   if (rolNuevo === 'ASISTENTE' && !campos.agente_id) throw new Error('El asistente debe tener un intermediario asignado.');
   await actualizarPerfil(id, campos);
@@ -4363,13 +4659,14 @@ function modalCrearUsuario(pref = {}) {
     <div class="grid grid-cols-2 gap-3">${campo('cedula', 'Cédula', { val: pref.cedula || '' })}${campo('telefono', 'Teléfono', { val: pref.telefono || '' })}</div>
     ${rolSel === 'ASISTENTE' ? selectCampo('agente_id', 'Intermediario asignado en esta sociedad', getOwners().map(o => [o.id, o.nombre]), pref.agente_id || '') : `<input type="hidden" name="agente_id" value="">`}
     ${rolSel === 'ADMIN' ? `<label class="flex items-center gap-2 text-xs font-bold text-cyan-900"><input type="checkbox" name="es_agente" ${pref.es_agente ? 'checked' : ''}> Doble función: también opera cartera propia como Intermediario</label>` : ''}
+    <label class="flex items-center gap-2 text-xs font-bold text-slate-700"><input type="checkbox" name="inactivo" ${pref.inactivo && pref.inactivo !== 'off' ? 'checked' : ''}> Crear inactivo (no puede ingresar hasta activarlo en Usuarios)</label>
     ${modalBtns('Crear usuario')}</form>`, 'max-w-xl');
 }
 ACC['usr-nuevo'] = () => modalCrearUsuario({});
 CAMBIOS['usr-rol-chg'] = el => modalCrearUsuario(Object.fromEntries(new FormData(el.form)));
 CAMBIOS['usr-padron-pick'] = el => {
   const fd = Object.fromEntries(new FormData(el.form));
-  const it = (S.cat.intermediarios || []).find(x => x.id === el.value);
+  const it = (S.cat.intermediarios || []).find(x => String(x.id) === String(el.value)); // v4.3: id numérico
   if (it) { fd.nombre = it.nombre; fd.cedula = it.cedula || ''; fd.licencia = it.licencia || ''; }
   modalCrearUsuario(fd);
 };
@@ -4377,9 +4674,9 @@ FORMS['usr-crear'] = fd => conTarea('usr', async () => {
   await crearUsuario({
     sociedad_id: fd.get('sociedad_id'), rol: fd.get('rol'), nombre: fd.get('nombre'), correo: fd.get('correo'),
     clave: fd.get('clave'), cedula: fd.get('cedula'), telefono: fd.get('telefono'), licencia: fd.get('licencia'),
-    agente_id: fd.get('agente_id'), pct_admin_cartera: fd.get('pct_admin_cartera'), es_agente: fd.get('es_agente') === 'on'
+    agente_id: fd.get('agente_id'), pct_admin_cartera: fd.get('pct_admin_cartera'), es_agente: fd.get('es_agente') === 'on', activo: fd.get('inactivo') !== 'on'
   });
-  cerrarModal(); toast('Usuario creado correctamente.');
+  cerrarModal(); toast(fd.get('inactivo') === 'on' ? 'Usuario creado inactivo: actívelo en Parámetros → Usuarios cuando corresponda.' : 'Usuario creado correctamente.');
 });
 
 function superCuentas() {
@@ -4497,7 +4794,7 @@ function paramPadron() {
   if (!ui.sort.pad) lista.sort((a, b) => String(a.nombre).localeCompare(String(b.nombre)));
   const pg = paginar('pad', lista, 50);
   const accion = x => {
-    if (esSuper()) return `<button data-act="pad-ed" data-id="${x.id}" class="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-300 font-bold text-[11px]">✏️ Editar / trasladar</button>`;
+    if (esSuper()) return `<button data-act="pad-ed" data-id="${x.id}" class="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-300 font-bold text-[11px]">✏️ Editar</button>`;
     if (alcance === 'VINCULAR') return `<button data-act="pad-vincular" data-id="${x.id}" class="px-2.5 py-1 rounded-lg bg-emerald-700 text-white font-bold text-[11px]">🔗 Vincular a mi sociedad</button>`;
     return '';
   };
@@ -4511,7 +4808,17 @@ function paramPadron() {
     </tbody></table></div>${pg.nav}
   </div>`;
 }
-ACC['pad-activo'] = el => q(sb.from('sugese_intermediarios').update({ activo: el.checked }).eq('id', el.dataset.id)).then(() => { const it = S.cat.intermediarios.find(i => String(i.id) === el.dataset.id); if (it) it.activo = el.checked; toast(el.checked ? 'Intermediario activado.' : 'Intermediario desactivado.', 'info'); render(); });
+ACC['pad-activo'] = el => q(sb.from('sugese_intermediarios').update({ activo: el.checked }).eq('id', el.dataset.id)).then(() => {
+  const it = S.cat.intermediarios.find(i => String(i.id) === el.dataset.id); if (it) it.activo = el.checked;
+  toast(el.checked ? 'Intermediario activado.' : 'Intermediario desactivado.', 'info'); render();
+  // v4.3: al activar un intermediario ligado a una sociedad sin usuario, se abre la creación de su usuario inactivo
+  // (Supabase exige correo y contraseña para crear la cuenta, por eso se piden aquí).
+  if (el.checked && it) {
+    const soc = S.cat.sociedades.find(z => interDeSociedad(it, z));
+    const tieneUsuario = S.cat.perfiles.some(p => (it.licencia && String(p.licencia_sugese || '') === String(it.licencia)) || (it.cedula && sanitizeCedula(p.cedula || '') === sanitizeCedula(it.cedula)));
+    if (soc && soc.activa && !tieneUsuario) modalCrearUsuario({ sociedad_id: soc.id, rol: 'AGENTE', nombre: it.nombre, cedula: it.cedula || '', licencia: it.licencia || '', inactivo: true });
+  }
+});
 ACC['pad-vincular'] = el => conTarea('pad-vinc', async () => {
   const { error } = await sb.rpc('vincular_intermediario', { p_id: Number(el.dataset.id) });
   if (error) throw new Error(errMsg(error));
@@ -4523,19 +4830,18 @@ ACC['pad-ed'] = el => {
   // v4.2: el id del padrón es numérico; antes se comparaba con texto y "Vincular" no abría.
   const x = (S.cat.intermediarios || []).find(i => String(i.id) === el.dataset.id); if (!x) return;
   const asegsOpts = [['', '— Sin aseguradora —']].concat(S.cat.aseguradoras.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(a => [a.id, a.nombre]));
-  abrirModal('Vincular / Editar Padrón SUGESE', `<form data-form="pad-ed" class="space-y-3"><input type="hidden" name="id" value="${x.id}">
+  abrirModal('Editar Intermediario del Padrón SUGESE', `<form data-form="pad-ed" class="space-y-3"><input type="hidden" name="id" value="${x.id}">
     <div class="grid grid-cols-2 gap-3">${campo('licencia', 'Licencia SUGESE', { req: true, val: x.licencia })}${selectCampo('tipo', 'Tipo', [['CS', 'CS (Corredor)'], ['AS', 'AS (Agente)']], x.tipo)}</div>
     ${campo('nombre', 'Nombre completo', { req: true, val: x.nombre })}
     <div class="grid grid-cols-2 gap-3">${campo('cedula', 'Cédula', { val: x.cedula || '' })}${selectCampo('aseguradora_id', 'Aseguradora', asegsOpts, x.aseguradora_id || '', false)}</div>
-    <div class="grid grid-cols-2 gap-3">${selectCampo('sociedad_nombre', 'Correduría (SC-)', [['', '— Sin correduría —']].concat(S.cat.sociedades.filter(z => z.tipo === 'SC').sort((a, b) => a.nombre.localeCompare(b.nombre)).map(z => [z.nombre, z.nombre])).concat(x.sociedad_nombre && !S.cat.sociedades.some(z => z.nombre === x.sociedad_nombre) ? [[x.sociedad_nombre, x.sociedad_nombre + ' (padrón)']] : []), x.sociedad_nombre || '', false)}${selectCampo('agencia_vinculada', 'Agencia (SA-)', [['', '— Sin agencia —']].concat(S.cat.sociedades.filter(z => z.tipo === 'SA').sort((a, b) => a.nombre.localeCompare(b.nombre)).map(z => [z.nombre, z.nombre])).concat(x.agencia_vinculada && !S.cat.sociedades.some(z => z.nombre === x.agencia_vinculada) ? [[x.agencia_vinculada, x.agencia_vinculada + ' (padrón)']] : []), x.agencia_vinculada || '', false)}</div>
-    <p class="text-[11px] text-slate-500">Para trasladar la cartera ya cargada de un intermediario entre sociedades, usa Parámetros → Traspasos de Cartera.</p>
-    ${modalBtns('Guardar vinculación')}</form>`, 'max-w-lg');
+    <p class="text-[11px] text-slate-500">La sociedad o agencia del intermediario cambia solo con Parámetros → Migración de Agente y Cartera, al confirmarse el oficio de la aseguradora.</p>
+    ${modalBtns('Guardar cambios')}</form>`, 'max-w-lg');
 };
 FORMS['pad-ed'] = async fd => {
-  const id = fd.get('id'), upd = { licencia: fd.get('licencia'), tipo: fd.get('tipo'), nombre: fd.get('nombre'), cedula: sanitizeCedula(fd.get('cedula')), aseguradora_id: fd.get('aseguradora_id') || null, sociedad_nombre: fd.get('sociedad_nombre') || null, agencia_vinculada: fd.get('agencia_vinculada') || null };
+  const id = fd.get('id'), upd = { licencia: fd.get('licencia'), tipo: fd.get('tipo'), nombre: fd.get('nombre'), cedula: sanitizeCedula(fd.get('cedula')), aseguradora_id: fd.get('aseguradora_id') || null };
   await q(sb.from('sugese_intermediarios').update(upd).eq('id', id));
   const it = S.cat.intermediarios.find(i => String(i.id) === String(id)); if (it) Object.assign(it, upd);
-  cerrarModal(); render(); toast('Vinculación actualizada.');
+  cerrarModal(); render(); toast('Intermediario actualizado.');
 };
 
 function paramUbicaciones() {
@@ -4612,6 +4918,27 @@ function paramCatalogos() {
   };
 });
 
+// v4.3: pólizas duplicadas por cambio de módulo (mismos 14 primeros caracteres) dentro de la sociedad activa.
+function gruposDuplicadosModulo() {
+  const m = new Map();
+  S.polizas.filter(p => p.sociedad_id === S.sociedadId).forEach(p => { const k = prefijoPoliza(p.numero_poliza); if (!k) return; if (!m.has(k)) m.set(k, []); m.get(k).push(p); });
+  return [...m.values()].filter(g => g.length > 1).map(g => g.sort((a, b) => String(b.numero_poliza).localeCompare(String(a.numero_poliza))));
+}
+function tarjetaDuplicados() {
+  const grupos = gruposDuplicadosModulo();
+  const nPagos = id => S.pagos.filter(x => x.poliza_id === id).length;
+  return `<div class="p-4 rounded-xl bg-amber-50/60 border border-amber-200 space-y-2">
+    <div class="flex flex-wrap items-center justify-between gap-2"><div class="font-extrabold text-amber-950">🔀 Pólizas duplicadas por cambio de módulo (${grupos.length})</div>${grupos.length ? `<button data-act="dup-fusionar-todo" class="px-3 py-1.5 rounded-xl bg-amber-700 text-white font-extrabold">Fusionar las ${grupos.length}</button>` : ''}</div>
+    <p class="text-slate-600">Se conserva la de módulo mayor; sus pagos, conciliaciones y avisos pasan a ella y el historial anota la fusión. Revise la lista antes de fusionar.</p>
+    ${grupos.length ? `<div class="max-h-72 overflow-auto border border-amber-200 rounded-lg bg-white"><table class="w-full text-left"><thead class="sticky top-0 bg-amber-100 text-[10px] uppercase"><tr><th class="px-2 py-1">Se conserva</th><th class="px-2 py-1">Se fusiona</th><th class="px-2 py-1">Asegurado</th><th class="px-2 py-1"></th></tr></thead><tbody class="divide-y">${grupos.map(g => `<tr><td class="px-2 py-1.5 font-mono font-bold">${escapeHtml(g[0].numero_poliza)}<div class="font-sans font-normal text-[10px] text-slate-500">vence ${fmtFecha(g[0].fecha_vencimiento)} • ${nPagos(g[0].id)} pago(s)</div></td><td class="px-2 py-1.5 font-mono">${g.slice(1).map(x => `${escapeHtml(x.numero_poliza)} <span class="font-sans text-[10px] text-slate-500">(${fmtFecha(x.fecha_vencimiento)}, ${nPagos(x.id)} pago(s))</span>`).join('<br>')}</td><td class="px-2 py-1.5">${escapeHtml(clienteDe(g[0]).nombre || '')}</td><td class="px-2 py-1.5 text-right"><button data-act="dup-fusionar" data-k="${escapeHtml(prefijoPoliza(g[0].numero_poliza))}" class="px-2 py-1 rounded-lg bg-amber-600 text-white font-bold text-[11px]">Fusionar</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="text-emerald-800 font-bold">No hay duplicados.</p>'}
+  </div>`;
+}
+async function fusionarGrupo(g) {
+  const { error } = await sb.rpc('fusionar_polizas_duplicadas', { p_conservar: g[0].id, p_eliminar: g.slice(1).map(x => x.id) });
+  if (error) throw new Error(errMsg(error));
+}
+ACC['dup-fusionar'] = el => conTarea('dup', async () => { const g = gruposDuplicadosModulo().find(x => prefijoPoliza(x[0].numero_poliza) === el.dataset.k); if (!g) return; await fusionarGrupo(g); await cargarDatos(); toast('Pólizas fusionadas.'); });
+ACC['dup-fusionar-todo'] = () => conTarea('dup', async () => { const gs = gruposDuplicadosModulo(); let i = 0; for (const g of gs) { await fusionarGrupo(g); i++; progreso('Fusionando duplicados', i, gs.length); } await cargarDatos(); toast(`${gs.length} grupo(s) fusionados.`); });
 function paramAdminBD() {
   return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4 text-xs">
     <h2 class="text-sm font-extrabold text-slate-900">🗄️ Administración de Base de Datos (Exclusivo Superadministrador)</h2>
@@ -4619,6 +4946,7 @@ function paramAdminBD() {
       <div class="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2"><div class="font-extrabold text-emerald-950">💾 Respaldo Completo (.json)</div><button data-act="bd-backup" class="px-4 py-2 rounded-xl bg-emerald-700 text-white font-extrabold">⬇️ Descargar Respaldo</button></div>
       <div class="p-4 rounded-xl bg-rose-50/60 border border-rose-200 space-y-2"><div class="font-extrabold text-rose-950">🧹 Limpiar Datos Operativos (RPC Atómico)</div><button data-act="bd-limpiar" class="px-4 py-2 rounded-xl bg-rose-600 text-white font-extrabold">🗑️ Limpiar Datos Operativos</button></div>
     </div>
+    ${tarjetaDuplicados()}
   </div>`;
 }
 ACC['bd-backup'] = () => {
