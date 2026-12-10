@@ -62,7 +62,7 @@ window.addEventListener('unhandledrejection', function(ev) {
 <!-- BLOQUE 2: UTILIDADES CR, IDENTIDAD VISUAL 12 MESES Y REGLAS DE NEGOCIO  -->
 <!-- ======================================================================= -->
 <script>
-const APP_VERSION = 'v4.5.0';
+const APP_VERSION = 'v4.5.1';
 const ESLOGAN_OFICIAL = 'Una administración inteligente y eficiente de la cartera de seguros para el Intermediario';
 const TZ_CR = 'America/Costa_Rica';
 const DEMO_PHONE8 = '88484955';
@@ -843,8 +843,10 @@ function parseCajeroVirtualPdfLines(pages) {
 
     if (receiptAnchors.length > 0) {
       receiptAnchors.forEach((anchor, idx) => {
-        const topY = idx === 0 ? anchor.y + 10 : (receiptAnchors[idx - 1].y + anchor.y) / 2;
-        const bottomY = idx === receiptAnchors.length - 1 ? -Infinity : (anchor.y + receiptAnchors[idx + 1].y) / 2;
+        // v4.5.1: el nombre largo se parte en hasta 3 líneas que quedan DEBAJO de la línea del recibo. Cada celda pertenece al recibo
+        // más cercano por encima (no al punto medio entre dos recibos: la 3.ª línea de un nombre caía en la fila siguiente).
+        const topY = anchor.y + 4;
+        const bottomY = idx === receiptAnchors.length - 1 ? -Infinity : receiptAnchors[idx + 1].y + 4;
         const rowCells = tableItems.filter(it => it.y <= topY && it.y > bottomY).sort((a, b) => (Math.abs(a.y - b.y) > 5 ? b.y - a.y : a.x - b.x));
         const recibo = anchor.str;
         let deudas = 1, idCliente = '', rawDateStr = '', rawAmountStr = '', estadoRecibo = '';
@@ -878,7 +880,8 @@ function parseCajeroVirtualPdfLines(pages) {
         const polizaTokens = extractInsPolizaTokensFromText(polParts.join(' '), recibo);
         const finalDeudas = Math.max(1, Number(deudas || 1), polizaTokens.length);
         const cedClean = sanitizeCedula(idCliente);
-        const cliMatch = cedClean && window.S ? S.clientes.find(c => c.cedula === cedClean && c.identidad_verificada) : null;
+        // v4.5.1: si la identificación ya está en la cartera, manda el nombre de la base de datos (verificado o no).
+        const cliMatch = cedClean && window.S ? (S.clientes.find(c => c.cedula === cedClean && c.identidad_verificada) || S.clientes.find(c => c.cedula === cedClean && c.nombre)) : null;
 
         if (montoRecibo > 0) {
           entries.push({
