@@ -62,7 +62,7 @@ window.addEventListener('unhandledrejection', function(ev) {
 <!-- BLOQUE 2: UTILIDADES CR, IDENTIDAD VISUAL 12 MESES Y REGLAS DE NEGOCIO  -->
 <!-- ======================================================================= -->
 <script>
-const APP_VERSION = 'v4.4.0';
+const APP_VERSION = 'v4.5.0';
 const ESLOGAN_OFICIAL = 'Una administración inteligente y eficiente de la cartera de seguros para el Intermediario';
 const TZ_CR = 'America/Costa_Rica';
 const DEMO_PHONE8 = '88484955';
@@ -399,6 +399,122 @@ function mesesCiclo(forma) { return { Mensual: 1, 'Deducción': 1, Trimestral: 3
 function formaDesdeMeses(m) { return { 1: 'Mensual', 3: 'Trimestral', 6: 'Semestral', 12: 'Anual' }[Number(m)] || ''; }
 function mapFpagoCode(c) { return FPAGO_CODE[String(c || '').trim().toUpperCase()] || ''; }
 
+// <reglas-fechas>
+// v4.5: fechas de la póliza — vigencia del recibo, vigencia del contrato y fecha de emisión — y su origen.
+// Origen de cada fecha: ARCHIVO (la trae el archivo), CALCULADA (la deduce la aplicación) o USUARIO (la digita o corrige el usuario).
+// Una fecha con origen USUARIO no la pisa ninguna carga: solo se alerta si el cálculo difiere.
+// Esta función se aplica a FILAS DEL ARCHIVO (la cuota viene dentro del año). Una póliza ya cargada conserva el contrato que
+// mantiene el registro de pagos; solo su emisión se deduce con emisionDesdeContrato().
+const ORIGENES_FECHA = ['CALCULADA', 'ARCHIVO', 'USUARIO'];
+// Emisión = inicio del contrato vigente − MOD años (MOD = número de años de la póliza; 00 = primer año).
+function emisionDesdeContrato(contratoDesdeISO, modPoliza, diaAncla = null) {
+  const mod = String(modPoliza == null ? '' : modPoliza).trim();
+  if (!contratoDesdeISO || !/^\d+$/.test(mod)) return null;
+  return addMonthsISO(contratoDesdeISO, -12 * Number(mod), diaAncla);
+}
+// Migración INS de automóviles (abril 2024): los contratos semestrales pasaron a anuales en su primer vencimiento semestral desde
+// abril de 2024 (de forma progresiva; en la cartera los aniversarios de pólizas antiguas caen del 2 may al 25 oct). Antes de eso
+// cada renovación semestral sumaba 1 al MOD. Las demás líneas se tratan como contratos anuales (MOD = años).
+// El cambio de vehículo, de monto o de forma de pago no cambia número, MOD ni contrato.
+const MIGRACION_AUTOS_2024 = { simbolos: ['AUT', 'CAM'], desde: '2024-04-01', hasta: '2024-11-01' };
+// Devuelve { fecha, regla, alerta }. regla: ANUAL (MOD = años) o MIGRO (años anuales desde la migración + semestres antes).
+function emisionDeducida(contratoDesdeISO, modPoliza, diaAncla = null, numeroPoliza = null) {
+  const mod = String(modPoliza == null ? '' : modPoliza).trim();
+  if (!/^\d+$/.test(mod)) return { fecha: null, regla: null, alerta: 'MOD_NO_NUMERICO' };
+  if (!contratoDesdeISO) return { fecha: null, regla: null, alerta: 'EMISION_POR_DEFINIR' };
+  const n = Number(mod), anual = addMonthsISO(contratoDesdeISO, -12 * n, diaAncla);
+  const M = MIGRACION_AUTOS_2024, sym = String(numeroPoliza || '').trim().toUpperCase().slice(4, 7);
+  if (!M.simbolos.includes(sym) || anual >= M.desde) return { fecha: anual, regla: 'ANUAL', alerta: null };
+  for (let k = 0; k <= n; k++) {
+    const a = addMonthsISO(contratoDesdeISO, -12 * k, diaAncla);
+    if (a < M.desde) break;
+    if (a < M.hasta) return { fecha: addMonthsISO(a, -6 * (n - k), diaAncla), regla: 'MIGRO', alerta: null };
+  }
+  return { fecha: null, regla: null, alerta: 'REVISAR_EMISION' };
+}
+// p: { esRT, numeroPoliza, formaPago, modPoliza, numeroCuota, fechaVencimiento, fdesdeArchivo?, contratoDesdeVigente?, diaAncla? }
+function calcularFechasPoliza(p) {
+  const ciclo = mesesCiclo(p.formaPago), cuotasAnio = Math.max(1, Math.round(12 / ciclo)), alertas = [];
+  const out = { ciclo, cuotasAnio, reciboVigente: null, reciboCobro: null, contrato: null, emision: null, alertas };
+  const venc = p.fechaVencimiento;
+  if (!venc) { alertas.push('SIN_VENCIMIENTO'); return out; }
+  const anc = p.diaAncla || null;
+  // Recibo: hasta que se pague rige el período anterior [vencimiento − ciclo, vencimiento]; el recibo al cobro es [vencimiento, vencimiento + ciclo].
+  out.reciboVigente = { desde: addMonthsISO(venc, -ciclo, anc), hasta: venc };
+  out.reciboCobro = { desde: venc, hasta: addMonthsISO(venc, ciclo, anc) };
+  if (p.esRT) {
+    // RT: FDESDE es dato del recibo, no del contrato. Anual: el contrato es el recibo. Otras formas: lo indica el usuario. Emisión: la indica el usuario.
+    if (ciclo === 12) out.contrato = { desde: out.reciboCobro.desde, hasta: out.reciboCobro.hasta, origen: 'ARCHIVO' };
+    else alertas.push('CONTRATO_POR_DEFINIR');
+    alertas.push('EMISION_POR_DEFINIR');
+    return out;
+  }
+  const cuota = Number(p.numeroCuota);
+  if (!(cuota >= 1)) alertas.push('CUOTA_NO_DEFINIDA');
+  else if (cuota > cuotasAnio) alertas.push('CUOTA_FUERA_DE_RANGO');
+  else {
+    const desde = addMonthsISO(venc, -(cuota - 1) * ciclo, anc);
+    out.contrato = { desde, hasta: addMonthsISO(desde, 12, anc), origen: 'CALCULADA' };
+    if (p.fdesdeArchivo && p.fdesdeArchivo !== desde) alertas.push('REVISAR_VIGENCIA');
+  }
+  const base = out.contrato ? out.contrato.desde : (p.contratoDesdeVigente || null);
+  const em = emisionDeducida(base, p.modPoliza, anc, p.numeroPoliza);
+  if (em.fecha) out.emision = { fecha: em.fecha, origen: 'CALCULADA', regla: em.regla };
+  else alertas.push(em.alerta);
+  return out;
+}
+// Aplica el cálculo a una póliza existente respetando el origen: devuelve los campos a escribir y las alertas.
+function resolverFechasConOrigen(pol, calc) {
+  const cambios = {}, alertas = [...calc.alertas];
+  const delUsuarioC = pol.vigencia_contrato_origen === 'USUARIO' && pol.vigencia_contrato_desde;
+  if (calc.contrato) {
+    if (delUsuarioC) { if (pol.vigencia_contrato_desde !== calc.contrato.desde) alertas.push('REVISAR_VIGENCIA'); }
+    else Object.assign(cambios, { vigencia_contrato_desde: calc.contrato.desde, vigencia_contrato_hasta: calc.contrato.hasta, vigencia_contrato_origen: calc.contrato.origen });
+  }
+  const delUsuarioE = pol.fecha_emision_origen === 'USUARIO' && pol.fecha_emision;
+  if (calc.emision) {
+    if (delUsuarioE) { if (pol.fecha_emision !== calc.emision.fecha) alertas.push('REVISAR_EMISION'); }
+    else Object.assign(cambios, { fecha_emision: calc.emision.fecha, fecha_emision_origen: calc.emision.origen });
+  }
+  return { cambios, alertas };
+}
+// Fechas al cargar un archivo de vencimientos. Póliza nueva: lo que deduce calcularFechasPoliza (con su origen).
+// Póliza existente: conserva su contrato (lo mantiene el registro de pagos) y su emisión; solo rellena lo que falte.
+// Si el contrato guardado difiere del que sale del archivo, lo deja y avisa «REVISAR_VIGENCIA».
+function fechasParaCarga(ex, calc) {
+  const alertas = calc.alertas.slice(), c = {};
+  if (ex && ex.vigencia_contrato_desde) {
+    c.vigencia_contrato_desde = ex.vigencia_contrato_desde;
+    c.vigencia_contrato_hasta = ex.vigencia_contrato_hasta || addMonthsISO(ex.vigencia_contrato_desde, 12);
+    c.vigencia_contrato_origen = ex.vigencia_contrato_origen || null;
+    // El archivo puede mostrar ya el contrato siguiente (la póliza pagó la última cuota del año): eso no es una diferencia.
+    if (calc.contrato && calc.contrato.desde !== ex.vigencia_contrato_desde && calc.contrato.desde !== c.vigencia_contrato_hasta) alertas.push('REVISAR_VIGENCIA');
+  } else if (calc.contrato) {
+    c.vigencia_contrato_desde = calc.contrato.desde; c.vigencia_contrato_hasta = calc.contrato.hasta; c.vigencia_contrato_origen = calc.contrato.origen;
+  } else { c.vigencia_contrato_desde = null; c.vigencia_contrato_hasta = null; c.vigencia_contrato_origen = null; }
+  if (ex && ex.fecha_emision) { c.fecha_emision = ex.fecha_emision; c.fecha_emision_origen = ex.fecha_emision_origen || null; }
+  else if (calc.emision) { c.fecha_emision = calc.emision.fecha; c.fecha_emision_origen = calc.emision.origen; }
+  else { c.fecha_emision = null; c.fecha_emision_origen = null; }
+  const quitar = new Set();
+  if (c.vigencia_contrato_desde) quitar.add('CONTRATO_POR_DEFINIR');
+  if (c.fecha_emision) { quitar.add('EMISION_POR_DEFINIR'); quitar.add('MOD_NO_NUMERICO'); quitar.add('REVISAR_EMISION'); }
+  return { campos: c, alertas: alertas.filter(a => !quitar.has(a)) };
+}
+// Recibo vigente: el período del pago que llevó la póliza al vencimiento actual; si no hay, el período anterior calculado.
+// Recibo al cobro: el que sigue al vencimiento actual.
+function recibosDePoliza(p, pagosPoliza = []) {
+  const venc = p.fecha_vencimiento;
+  if (!venc) return { vigente: null, cobro: null };
+  const ciclo = mesesCiclo(p.forma_pago);
+  const anc = Number(String(p.fecha_emision || p.vigencia_contrato_desde || venc).slice(8, 10)) || null;
+  const pago = pagosPoliza.filter(x => x.periodo_hasta === venc && x.periodo_desde).sort((a, b) => String(b.fecha_pago).localeCompare(String(a.fecha_pago)))[0];
+  const vigente = pago ? { desde: pago.periodo_desde, hasta: pago.periodo_hasta, origen: 'PAGO' } : { desde: addMonthsISO(venc, -ciclo, anc), hasta: venc, origen: 'CALCULADO' };
+  return { vigente, cobro: { desde: venc, hasta: addMonthsISO(venc, ciclo, anc) } };
+}
+const alertasFechasPoliza = p => [!p.vigencia_contrato_desde && 'CONTRATO_POR_DEFINIR', !p.fecha_emision && 'EMISION_POR_DEFINIR'].filter(Boolean);
+const ETIQUETA_ORIGEN = { ARCHIVO: 'Archivo', CALCULADA: 'Calculada', USUARIO: 'Usuario' };
+// </reglas-fechas>
+
 function esPolizaDeduccion(pol) {
   const fp = normalizeTextKey(pol && pol.forma_pago);
   return fp === 'deduccion';
@@ -417,7 +533,7 @@ function esTarifaEmision(pol, fechaRef = getTodayISO()) {
     return mod === '00';
   }
   // Misma regla que el servidor: Emisión = primer año del contrato (todas las cuotas); Renovación desde el segundo año.
-  const fEm = pol.fecha_emision || pol.vigencia_contrato_desde || pol.fecha_desde;
+  const fEm = pol.fecha_emision || pol.vigencia_contrato_desde;
   if (fEm) return fechaRef < addMonthsISO(fEm, 12);
   return pol.tipo_movimiento === 'Emisión';
 }
@@ -508,8 +624,8 @@ function aplicarCobroAPoliza(pol, fechaPago, opts = {}) {
   const snapshot = {
     fecha_vencimiento: pol.fecha_vencimiento,
     fecha_limite_pago: pol.fecha_limite_pago,
-    vigencia_contrato_desde: pol.vigencia_contrato_desde || pol.fecha_desde,
-    vigencia_contrato_hasta: pol.vigencia_contrato_hasta || pol.fecha_hasta,
+    vigencia_contrato_desde: pol.vigencia_contrato_desde || null,
+    vigencia_contrato_hasta: pol.vigencia_contrato_hasta || null,
     mod_poliza: pol.mod_poliza || '00',
     numero_cuota: pol.numero_cuota,
     tipo_movimiento: pol.tipo_movimiento,
@@ -530,17 +646,19 @@ function aplicarCobroAPoliza(pol, fechaPago, opts = {}) {
   const gracia = Math.max(0, diffDaysISO(pol.fecha_vencimiento || fechaPago, limite)) || 10;
   const baseFecha = (vidaActual.code === 'CANCELADA' && reactivarCancelada && diasVenc > DIAS_VENTANA) ? fechaPago : (pol.fecha_vencimiento || fechaPago);
 
-  const fEm = pol.fecha_emision || pol.vigencia_contrato_desde || pol.fecha_desde || baseFecha;
+  const fEm = pol.fecha_emision || pol.vigencia_contrato_desde || baseFecha;
   const diaAncla = Number(String(fEm).slice(8, 10)) || null;
   const nuevoVenc = addMonthsISO(baseFecha, mesesCiclo(pol.forma_pago), diaAncla);
 
-  let vigDesde = pol.vigencia_contrato_desde || pol.fecha_desde || baseFecha;
-  let vigHasta = pol.vigencia_contrato_hasta || pol.fecha_hasta || addMonthsISO(vigDesde, 12, diaAncla);
+  // v4.5: si no se conoce el contrato (RT trimestral/semestral o archivo sin fecha), el pago no lo inventa: queda en blanco,
+  // el año de contrato y el módulo no cambian, y lo indica el usuario en la ficha.
+  let vigDesde = pol.vigencia_contrato_desde || null;
+  let vigHasta = vigDesde ? (pol.vigencia_contrato_hasta || addMonthsISO(vigDesde, 12, diaAncla)) : null;
   let modAct = String(pol.mod_poliza || '00').padStart(2, '0');
   // v4.3: un producto que no renueva no abre un nuevo año de contrato al pagarse; queda Concluido al vencer.
   // v4.3: el año de contrato cambia cuando el período pagado pasa del fin del contrato, no cuando lo alcanza
   // (pagar la última cuota del año dejaba la póliza en el año siguiente y subía el módulo antes de tiempo).
-  if (vigHasta && nuevoVenc > vigHasta && !polizaNoRenueva(pol)) {
+  if (vigDesde && vigHasta && nuevoVenc > vigHasta && !polizaNoRenueva(pol)) {
     vigDesde = vigHasta;
     vigHasta = addMonthsISO(vigDesde, 12, diaAncla);
     if (/^\d+$/.test(modAct)) modAct = String(Number(modAct) + 1).padStart(2, '0');
@@ -557,7 +675,7 @@ function aplicarCobroAPoliza(pol, fechaPago, opts = {}) {
     tipo_movimiento: modAct === '00' && esPrimerAnio ? 'Emisión' : 'Renovación',
     cancelada_manual: false
   };
-  return { poliza: nueva, snapshot, tipoMovimiento: tipoPago };
+  return { poliza: nueva, snapshot, tipoMovimiento: tipoPago, periodo: { desde: baseFecha, hasta: nuevoVenc } };
 }
 </script>
 
@@ -917,25 +1035,26 @@ function parseVencimientosRT(rows, nombreHoja = '') {
     if (!desde) { avisos.push(`Fila ${i + 2}: vigencia inválida (póliza ${num})`); return; }
     const cedula = sanitizeCedula(pick(r, 'CEDULA'));
     // v4.1.1 (reglas confirmadas): TIPO = meses del ciclo (12 anual, 6 semestral, 3 trimestral);
-    // v4.3: RENOV_ABON 1 = renovación (el contrato inicia en FDESDE); 2 = abono (el contrato inició en la última
-    // renovación registrada; si no hay, queda «por verificar»). FDESDE–FHASTA = período a pagar.
+    // v4.5: FDESDE–FHASTA son datos del RECIBO a cobrar, no del contrato. RENOV_ABON se ignora (significado no confirmado).
+    // Contrato: anual = el recibo; semestral/trimestral = lo indica el usuario. Emisión: la indica el usuario.
     const meses = Number(String(pick(r, 'TIPO')).replace(/\D/g, '')) || 12;
-    const renovAbon = String(pick(r, 'RENOV_ABON') || '').trim();
-    const esAbono = renovAbon.replace(/\D/g, '') === '2';
-    const cuota = esAbono ? null : 1;
-    const vigDesde = esAbono ? null : desde;
-    const vigHasta = esAbono ? null : addMonthsISO(desde, 12);
+    const renovAbon = '';
+    const esAbono = false;
+    const cuota = null;
+    const vigDesde = null;
+    const vigHasta = null;
     const modalidad = String(pick(r, 'DESCRIPCIO', 'DESCRIPCION')).replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
     out.push({
       // Movimiento: Renovación, salvo que la póliza ya exista registrada como Emisión (recibo individual previo).
+      // MOD '01' y «Renovación» son provisionales hasta que el usuario indique la emisión: se usa el % de renovación («por definir»).
       numeroPoliza: num, modPoliza: '01', conservarMovimiento: true, aseguradora: 'INS', symb: 'RT', ...ramoLineaDeSymb('RT'), moneda: 'CRC',
       formaPago: formaDesdeMeses(meses) || 'Anual', tipoMovimiento: 'Renovación',
       prima: roundMoney(Number(pick(r, 'PRIMA')) || 0),
-      fechaEmision: vigDesde, fechaDesde: vigDesde, fechaHasta: vigHasta, fechaVencimiento: desde, esAbonoRT: esAbono, mesesCicloRT: meses,
+      fechaEmision: null, fechaDesde: null, fechaHasta: null, fechaVencimiento: desde, esAbonoRT: esAbono, mesesCicloRT: meses,
       fechaLimitePago: parseInsDateAAAAMMDD(pick(r, 'FECHALIMITEPAGO', 'FECHALIMPAGO')) || '', numeroCuota: cuota,
       cliente: { cedula, nombre: componerNombreRT(cedula, pick(r, 'NOMBRE'), pick(r, 'APELLIDO1'), pick(r, 'APELLIDO2')), telefono: telefonoCliente(pick(r, 'TELEFONO')), direccion: String(pick(r, 'DIRECCION')).trim() },
       referencia: referenciaRT(Number(pick(r, 'MASEGURADO')) || 0, Number(pick(r, 'TARIFA')) || 0),
-      datosExtra: { rt: { tarifa: Number(pick(r, 'TARIFA')) || 0, montoAsegurado: Number(pick(r, 'MASEGURADO')) || 0, modalidad, periodo_corto: rtModalidadCorta(modalidad), renovAbon, tipo_renov_abon: esAbono ? 'Abono' : 'Renovación', cuota, mesesCiclo: meses, periodoDesde: desde, periodoHasta: hasta, recibo: String(pick(r, 'RECIBO')), fechaRecibo: parseInsDateAAAAMMDD(pick(r, 'FRECIBO')), hoja: nombreHoja } }
+      datosExtra: { rt: { tarifa: Number(pick(r, 'TARIFA')) || 0, montoAsegurado: Number(pick(r, 'MASEGURADO')) || 0, modalidad, periodo_corto: rtModalidadCorta(modalidad), renovAbon, tipo_renov_abon: '', cuota, mesesCiclo: meses, periodoDesde: desde, periodoHasta: hasta, recibo: String(pick(r, 'RECIBO')), fechaRecibo: parseInsDateAAAAMMDD(pick(r, 'FRECIBO')), hoja: nombreHoja } }
     });
   });
   return { filas: out, avisos };
@@ -1543,7 +1662,7 @@ async function aplicarImportacion(plan, ownerIdDestino) {
 
   const existentesSoc = new Map(S.polizas.filter(p => p.sociedad_id === sociedadId).map(p => [p.numero_poliza, p]));
   const porId = new Map(S.polizas.map(p => [p.id, p]));
-  const mapaFilas = new Map(), renombres = [];
+  const mapaFilas = new Map(), renombres = [], resumenFechas = { revisar: 0, sinContrato: 0, sinEmision: 0 };
   [...plan.nuevas, ...plan.actualizadas].forEach(f => {
     const ex = (f._exId && porId.get(f._exId)) || existentesSoc.get(f.numeroPoliza);
     // v4.3: historial de cambios detectados en la carga (módulo y vehículo).
@@ -1570,21 +1689,27 @@ async function aplicarImportacion(plan, ownerIdDestino) {
     const lin = resol.linea || (ex && ex.linea_id ? S.cat.lineas.find(l => l.id === ex.linea_id) : null);
     const conservar = !!(f.conservarMovimiento && ex);
     const modPol = conservar ? (ex.mod_poliza || f.modPoliza) : (f.modPoliza || (ex ? ex.mod_poliza : (f.numeroPoliza.length === 16 ? f.numeroPoliza.slice(-2) : '00')));
-    const fEm = (ex && ex.fecha_emision) || f.fechaEmision || f.fechaDesde || f.fechaVencimiento;
-    // RT abono sin renovación previa: inicio del contrato por verificar.
-    const rtPorVerificar = !!(f.esAbonoRT && !(ex && ex.vigencia_contrato_desde));
-    const cuotaRT = f.esAbonoRT && ex && ex.vigencia_contrato_desde ? Math.max(1, Math.round(monthsBetweenISO(ex.vigencia_contrato_desde, f.fechaVencimiento) / (f.mesesCicloRT || 12)) + 1) : null;
+    // v4.5: tres fechas con origen. Póliza nueva: se deducen del archivo (ver calcularFechasPoliza). Póliza existente: conserva contrato y
+    // emisión; no se inventa ninguna fecha. Lo que no se pueda deducir queda en blanco para que el usuario lo complete en la ficha.
+    const calcF = calcularFechasPoliza({ esRT, numeroPoliza: f.numeroPoliza, formaPago: f.formaPago, modPoliza: modPol, numeroCuota: f.numeroCuota,
+      fechaVencimiento: f.fechaVencimiento, fdesdeArchivo: esRT ? null : f.fechaDesde, contratoDesdeVigente: ex ? ex.vigencia_contrato_desde : null });
+    const fechasF = fechasParaCarga(ex, calcF);
+    if (fechasF.alertas.includes('REVISAR_VIGENCIA')) { evento('Revisar vigencia: el archivo indica un contrato distinto al guardado'); resumenFechas.revisar++; }
+    if (fechasF.campos.vigencia_contrato_desde === null) resumenFechas.sinContrato++;
+    if (fechasF.campos.fecha_emision === null) resumenFechas.sinEmision++;
+    const contratoF = fechasF.campos.vigencia_contrato_desde;
+    const rtPorVerificar = !!(esRT && !contratoF);
+    const cuotaRT = esRT && contratoF ? Math.max(1, Math.round(monthsBetweenISO(contratoF, f.fechaVencimiento) / (f.mesesCicloRT || 12)) + 1) : null;
     mapaFilas.set(f.numeroPoliza, {
       id: ex ? ex.id : uid(), sociedad_id: sociedadId, owner_id: ownerFinal, cliente_id: cliObj.id,
       aseguradora_id: asegIns ? asegIns.id : null, linea_id: lin ? lin.id : null, linea_provisional: ex && ex.linea_id ? !!ex.linea_provisional : (lin ? (resol.provisional || !!f.lineaProvisional) : true), ramo: f.ramo || (lin ? lin.ramo : null) || null,
       numero_poliza: f.numeroPoliza, mod_poliza: modPol, forma_pago: f.formaPago, tipo_movimiento: conservar ? (ex.tipo_movimiento || f.tipoMovimiento) : f.tipoMovimiento, moneda: f.moneda, prima_total: f.prima,
-      fecha_emision: fEm, vigencia_contrato_desde: (ex && ex.vigencia_contrato_desde) || fEm,
-      vigencia_contrato_hasta: (ex && ex.vigencia_contrato_hasta) || addMonthsISO(fEm, 12),
+      ...fechasF.campos,
       fecha_desde: f.fechaDesde || null, fecha_hasta: f.fechaHasta || null, fecha_vencimiento: f.fechaVencimiento,
       fecha_limite_pago: f.fechaLimitePago || addBusinessDaysISO(f.fechaVencimiento, 10), numero_cuota: f.numeroCuota || cuotaRT || (ex ? ex.numero_cuota : 1) || 1,
       cancelada_manual: ex ? ex.cancelada_manual : false, verificado: ex ? ex.verificado : false,
       referencia, historial_estado: hist.length ? hist : (ex ? ex.historial_estado || [] : []),
-      datos_rt: f.datosExtra && f.datosExtra.rt ? { ...(ex && ex.datos_rt ? ex.datos_rt : {}), ...f.datosExtra.rt, ...(ex && ex.datos_rt ? { codigo_actividad: ex.datos_rt.codigo_actividad, prima_anual_estimada: ex.datos_rt.prima_anual_estimada, ...(ex.datos_rt.periodo_corto_manual ? { periodo_corto: ex.datos_rt.periodo_corto, periodo_corto_manual: true } : {}) } : {}), contrato_por_verificar: rtPorVerificar } : (ex ? ex.datos_rt : null), notificaciones: ex ? ex.notificaciones : []
+      datos_rt: f.datosExtra && f.datosExtra.rt ? { ...(ex && ex.datos_rt ? ex.datos_rt : {}), ...f.datosExtra.rt, ...(ex && ex.datos_rt ? { codigo_actividad: ex.datos_rt.codigo_actividad, prima_anual_estimada: ex.datos_rt.prima_anual_estimada, ...(ex.datos_rt.periodo_corto_manual ? { periodo_corto: ex.datos_rt.periodo_corto, periodo_corto_manual: true } : {}) } : {}), contrato_por_verificar: rtPorVerificar, emision_por_definir: !fechasF.campos.fecha_emision } : (ex ? ex.datos_rt : null), notificaciones: ex ? ex.notificaciones : []
     });
   });
   const filas = [...mapaFilas.values()];
@@ -1593,7 +1718,7 @@ async function aplicarImportacion(plan, ownerIdDestino) {
   const idx = new Map(S.polizas.map((p, i) => [p.id, i]));
   filas.forEach(f => { if (idx.has(f.id)) S.polizas[idx.get(f.id)] = f; else S.polizas.push(f); });
   rebuildIndexes();
-  return { clientes: nuevosClientes.length, nuevas: plan.nuevas.length, actualizadas: plan.actualizadas.length, repartidas: plan.repartidasOtrasCarteras };
+  return { clientes: nuevosClientes.length, nuevas: plan.nuevas.length, actualizadas: plan.actualizadas.length, repartidas: plan.repartidasOtrasCarteras, fechas: resumenFechas };
 }
 
 async function activarSociedad(id, activa) { await q(sb.from('sociedades').update({ activa }).eq('id', id)); const s = S.cat.sociedades.find(x => x.id === id); if (s) s.activa = activa; }
@@ -1643,7 +1768,8 @@ async function registrarPago(pol, { monto, fecha, referencia, origen, reactivarC
   const est = esAsist ? { primaNeta: null, pctComision: null, comisionBruta: null, pctAdmin: null, comisionFinal: null } : comisionEstim(monto, pol);
   const payloadPago = {
     id: idPago, fecha_pago: fecha, monto, moneda: pol.moneda, referencia, origen,
-    tipo_movimiento: ap.tipoMovimiento, numero_cuota: pol.numero_cuota, snapshot_previo: ap.snapshot
+    tipo_movimiento: ap.tipoMovimiento, numero_cuota: pol.numero_cuota, snapshot_previo: ap.snapshot,
+    periodo_desde: ap.periodo ? ap.periodo.desde : null, periodo_hasta: ap.periodo ? ap.periodo.hasta : null
   };
   const campos = {
     fecha_vencimiento: ap.poliza.fecha_vencimiento,
@@ -2564,6 +2690,7 @@ VISTAS.polizas = () => {
     if (verF === 'PROVISIONAL' && !(p.linea_id && p.linea_provisional && !p.verificado)) return false;
     if (verF === 'SIN_LINEA' && p.linea_id) return false;
     if (verF === 'DEPURAR' && p.verificado) return false;
+    if (verF === 'FECHAS' && !alertasFechasPoliza(p).length) return false;
     if (estPol === 'VIGENTES' && life.estado !== 'Vigente') return false;
     if (estPol === 'CANCELADAS' && life.estado !== 'Cancelada') return false;
     if (estPol === 'CONCLUIDAS' && life.estado !== 'Concluida') return false;
@@ -2575,13 +2702,14 @@ VISTAS.polizas = () => {
     agente: p => ownerNombre(p.owner_id), venc: p => p.fecha_vencimiento || '', prima: p => Number(p.prima_total || 0),
     estado: p => calcularCicloVida(p, hoy).estatus || '', linea: p => p.linea_id ? lineaNombre(p.linea_id) : 'zzz', ver: p => p.verificado ? 2 : (p.linea_provisional ? 1 : 0)
   });
+  const nFechasPol = polVisibles().filter(p => alertasFechasPoliza(p).length).length;
   const nDepurarPol = polVisibles().filter(p => !p.verificado).length, nSinLinea = polVisibles().filter(p => !p.linea_id).length;
   if (!ui.sort.pol) lista.sort((a, b) => String(a.fecha_vencimiento).localeCompare(String(b.fecha_vencimiento)));
 
   const pg = paginar('pol', lista);
   return `<div class="space-y-4">
     ${cabecera('Maestro de Pólizas', 'Las pólizas de Deducción solo se cancelan bajo criterio del usuario • Las canceladas permanecen inactivas en históricos.',
-      `${btnAyuda('clientes')}${selAgente()}<select data-in="polEst" class="${SEL}"><option value="VIGENTES" ${estPol === 'VIGENTES' ? 'selected' : ''}>Vigentes / Activas</option><option value="CANCELADAS" ${estPol === 'CANCELADAS' ? 'selected' : ''}>Canceladas (Histórico Inactivo)</option><option value="CONCLUIDAS" ${estPol === 'CONCLUIDAS' ? 'selected' : ''}>Concluidas (no renuevan)</option><option value="TODAS" ${estPol === 'TODAS' ? 'selected' : ''}>Todas (Vigentes + Históricas)</option></select>${buscador('pol', 'Buscar póliza, asegurado, cédula o placa...')}<select data-in="polVer" class="${SEL}"><option value="TODAS" ${verF === 'TODAS' ? 'selected' : ''}>Verificación: todas</option><option value="DEPURAR" ${verF === 'DEPURAR' ? 'selected' : ''}>Por depurar (${nDepurarPol})</option><option value="SIN_LINEA" ${verF === 'SIN_LINEA' ? 'selected' : ''}>Sin producto (${nSinLinea})</option><option value="PROVISIONAL" ${verF === 'PROVISIONAL' ? 'selected' : ''}>Producto provisional</option><option value="NO_VERIF" ${verF === 'NO_VERIF' ? 'selected' : ''}>No verificadas</option><option value="VERIFICADAS" ${verF === 'VERIFICADAS' ? 'selected' : ''}>Verificadas 🛡️</option></select>${ui.polSel.size ? `<button data-act="pol-exportar-sel" class="px-3 py-2 rounded-xl bg-slate-700 text-white text-xs font-extrabold">📥 Exportar (${ui.polSel.size})</button><button data-act="pol-sel-limpiar" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold">Quitar selección</button>` : ''}<button data-act="pol-nueva" class="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold">+ Nueva póliza</button>`)}
+      `${btnAyuda('clientes')}${selAgente()}<select data-in="polEst" class="${SEL}"><option value="VIGENTES" ${estPol === 'VIGENTES' ? 'selected' : ''}>Vigentes / Activas</option><option value="CANCELADAS" ${estPol === 'CANCELADAS' ? 'selected' : ''}>Canceladas (Histórico Inactivo)</option><option value="CONCLUIDAS" ${estPol === 'CONCLUIDAS' ? 'selected' : ''}>Concluidas (no renuevan)</option><option value="TODAS" ${estPol === 'TODAS' ? 'selected' : ''}>Todas (Vigentes + Históricas)</option></select>${buscador('pol', 'Buscar póliza, asegurado, cédula o placa...')}<select data-in="polVer" class="${SEL}"><option value="TODAS" ${verF === 'TODAS' ? 'selected' : ''}>Verificación: todas</option><option value="DEPURAR" ${verF === 'DEPURAR' ? 'selected' : ''}>Por depurar (${nDepurarPol})</option><option value="SIN_LINEA" ${verF === 'SIN_LINEA' ? 'selected' : ''}>Sin producto (${nSinLinea})</option><option value="PROVISIONAL" ${verF === 'PROVISIONAL' ? 'selected' : ''}>Producto provisional</option><option value="NO_VERIF" ${verF === 'NO_VERIF' ? 'selected' : ''}>No verificadas</option><option value="VERIFICADAS" ${verF === 'VERIFICADAS' ? 'selected' : ''}>Verificadas 🛡️</option><option value="FECHAS" ${verF === 'FECHAS' ? 'selected' : ''}>Fechas por definir (${nFechasPol})</option></select>${ui.polSel.size ? `<button data-act="pol-exportar-sel" class="px-3 py-2 rounded-xl bg-slate-700 text-white text-xs font-extrabold">📥 Exportar (${ui.polSel.size})</button><button data-act="pol-sel-limpiar" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold">Quitar selección</button>` : ''}<button data-act="pol-nueva" class="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold">+ Nueva póliza</button>`)}
 
     <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto tabla-scroll">
       <table class="w-full text-left text-xs">
@@ -2589,13 +2717,13 @@ VISTAS.polizas = () => {
         <tbody class="divide-y divide-slate-100">
           ${pg.filas.length ? pg.filas.map(p => {
             const c = clienteDe(p), life = calcularCicloVida(p, hoy), av = asegVisual(p.aseguradora_id);
-            const vDesde = p.vigencia_contrato_desde || p.fecha_desde, vHasta = p.vigencia_contrato_hasta || p.fecha_hasta;
+            const vDesde = p.vigencia_contrato_desde, vHasta = p.vigencia_contrato_hasta;
             return `<tr style="${av.rowStyle}" class="hover:brightness-95 transition ${life.estado !== 'Vigente' ? 'opacity-75' : ''}">
               <td class="px-3 py-2.5"><input type="checkbox" data-act="pol-sel" data-id="${p.id}" ${ui.polSel.has(p.id) ? 'checked' : ''}></td>
               <td class="px-4 py-2.5">${asegLogoBadge(p.aseguradora_id)} <button data-act="pol-ficha" data-id="${p.id}" class="font-mono font-bold text-slate-900 hover:underline ml-1">${escapeHtml(p.numero_poliza)}</button><div class="text-[11px] text-slate-500 mt-0.5">${p.linea_id ? escapeHtml(lineaNombre(p.linea_id)) : escapeHtml(p.ramo || '—')}${p.referencia ? ` • <span class="font-mono font-bold text-slate-700">${escapeHtml(p.referencia)}</span>` : ''}</div></td>
               <td class="px-4 py-2.5"><button data-act="cli-ficha" data-id="${c.id || ''}" class="font-bold text-slate-900 hover:text-emerald-800 hover:underline text-left">${escapeHtml(c.nombre || '—')}</button><div class="font-mono text-[11px] text-slate-500">${escapeHtml(c.cedula || '')}</div></td>
               <td class="px-4 py-2.5">${escapeHtml(ownerNombre(p.owner_id))}</td>
-              <td class="px-4 py-2.5 font-mono text-[11px]">Contrato: ${fmtFecha(vDesde)} → ${fmtFecha(vHasta)}<div>Próx. pago: <strong>${fmtFecha(p.fecha_vencimiento)}</strong> • ${p.forma_pago}</div></td>
+              <td class="px-4 py-2.5 font-mono text-[11px]">Contrato: ${vDesde ? `${fmtFecha(vDesde)} → ${fmtFecha(vHasta)}` : '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-sans font-bold text-[10px]">por definir</span>'}<div>Próx. pago: <strong>${fmtFecha(p.fecha_vencimiento)}</strong> • ${p.forma_pago}</div></td>
               <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${BADGE[life.code]}">${life.estatus}</span><div class="text-[10px] text-slate-500">${escapeHtml(p.tipo_movimiento || '')}</div></td>
               <td class="px-4 py-2.5">${p.verificado ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold" title="Producto protegido">🛡️ Verificada 🔒</span>' : (p.linea_id ? (p.linea_provisional ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">Producto provisional</span>' : '<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">Sin verificar</span>') : '<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold">Sin producto</span>')}</td>
               <td class="px-4 py-2.5 text-right tabular-nums font-bold">${fmtMonto(p.prima_total, p.moneda)}</td>
@@ -2619,7 +2747,19 @@ function modalFichaPoliza(p) {
   if (!p) return;
   const c = clienteDe(p), life = calcularCicloVida(p), av = asegVisual(p.aseguradora_id);
   const recibosPol = S.pagos.filter(x => x.poliza_id === p.id).sort((a, b) => String(b.fecha_pago).localeCompare(String(a.fecha_pago)));
-  const vDesde = p.vigencia_contrato_desde || p.fecha_desde, vHasta = p.vigencia_contrato_hasta || p.fecha_hasta;
+  const vDesde = p.vigencia_contrato_desde, vHasta = p.vigencia_contrato_hasta;
+  const rec = recibosDePoliza(p, recibosPol);
+  const pillOrigen = o => o ? ` <span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold font-sans">${ETIQUETA_ORIGEN[o] || escapeHtml(o)}</span>` : '';
+  const porDefinir = '<span class="px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-bold">Por definir</span>';
+  const bloqueFechas = `<div class="p-3 rounded-xl border border-sky-200 bg-sky-50 space-y-2">
+        <div class="flex items-center justify-between"><span class="font-extrabold text-sky-950">📅 Fechas de la póliza</span><button data-act="pol-editar" data-id="${p.id}" class="px-2.5 py-1 rounded-lg bg-white border border-sky-300 text-[11px] font-bold">✏️ Actualizar fechas</button></div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div class="p-2 rounded-lg bg-white border border-slate-200"><div class="text-slate-500">Emisión</div><strong class="font-mono">${p.fecha_emision ? fmtFecha(p.fecha_emision) : porDefinir}</strong>${p.fecha_emision ? pillOrigen(p.fecha_emision_origen) : ''}</div>
+          <div class="p-2 rounded-lg bg-white border border-slate-200"><div class="text-slate-500">Vigencia del contrato (anual)</div><strong class="font-mono">${vDesde ? `${fmtFecha(vDesde)} → ${fmtFecha(vHasta)}` : porDefinir}</strong>${vDesde ? pillOrigen(p.vigencia_contrato_origen) : ''}</div>
+          <div class="p-2 rounded-lg bg-white border border-slate-200"><div class="text-slate-500">Recibo vigente${rec.vigente && rec.vigente.origen === 'PAGO' ? ' (pagado)' : ''}</div><strong class="font-mono">${rec.vigente ? `${fmtFecha(rec.vigente.desde)} → ${fmtFecha(rec.vigente.hasta)}` : '—'}</strong></div>
+        </div>
+        <div class="text-slate-600">Recibo al cobro: <strong class="font-mono">${rec.cobro ? `${fmtFecha(rec.cobro.desde)} → ${fmtFecha(rec.cobro.hasta)}` : '—'}</strong>${(!vDesde || !p.fecha_emision) ? '<div class="mt-1 text-amber-900 font-semibold">Completa las fechas que faltan para que los cálculos usen datos confirmados.</div>' : ''}</div>
+      </div>`;
   abrirModal(`Ficha de Póliza — ${p.numero_poliza}`, `
     <div class="space-y-4 text-xs">
       <div class="p-3.5 rounded-xl border border-slate-200 flex items-center justify-between" style="${av.rowStyle}">
@@ -2633,12 +2773,11 @@ function modalFichaPoliza(p) {
         <div><span class="text-slate-500">Producto (línea):</span> <strong>${p.linea_id ? escapeHtml(lineaNombre(p.linea_id)) : escapeHtml(p.ramo || '—')}</strong>${p.verificado ? ' <span title="Producto protegido mientras la póliza esté verificada">🔒</span>' : (p.linea_provisional ? ' <em class="text-amber-700">(provisional)</em>' : '')}</div>
         <div><span class="text-slate-500">Verificación:</span> <strong>${p.verificado ? '🛡️ Verificada' + (p.verificado_en ? ' el ' + fmtFecha(String(p.verificado_en).slice(0, 10)) : '') : '⏳ Pendiente'}</strong></div>
         <div><span class="text-slate-500">Movimiento / Forma de pago:</span> <strong>${escapeHtml(p.tipo_movimiento || '')} • ${escapeHtml(p.forma_pago || '')}</strong></div>
-        <div><span class="text-slate-500">Fecha de emisión:</span> <strong class="font-mono">${fmtFecha(p.fecha_emision || vDesde)}</strong></div>
         <div class="sm:col-span-2"><span class="text-slate-500">Referencia (placa, plano o bien asegurado):</span> <strong class="font-mono">${escapeHtml(p.referencia || '—')}</strong></div>
-        <div><span class="text-slate-500">Vigencia Contrato (Anual):</span> <strong class="font-mono">${fmtFecha(vDesde)} → ${fmtFecha(vHasta)}</strong></div>
         <div><span class="text-slate-500">Próximo Pago / Último Día Pago:</span> <strong class="font-mono">${fmtFecha(p.fecha_vencimiento)} / ${fmtFecha(p.fecha_limite_pago || addBusinessDaysISO(p.fecha_vencimiento, 10))}</strong></div>
         <div><span class="text-slate-500">Prima Bruta:</span> <strong class="font-extrabold">${fmtMonto(p.prima_total, p.moneda)}</strong></div>
       </div>
+      ${bloqueFechas}
       ${p.datos_rt ? `<div class="p-3 rounded-xl bg-orange-50 border border-orange-200 grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div class="sm:col-span-2 font-extrabold text-orange-950">👷 Riesgos del Trabajo</div>
         <div><span class="text-slate-500">Modalidad:</span> <strong>${escapeHtml(p.datos_rt.modalidad || '—')}</strong>${p.datos_rt.periodo_corto ? ' <span class="px-1.5 py-0.5 rounded bg-orange-200 text-orange-950 text-[10px] font-bold">Período corto: un solo pago</span>' : ''}</div>
@@ -2646,7 +2785,7 @@ function modalFichaPoliza(p) {
         <div><span class="text-slate-500">Monto asegurado:</span> <strong>${fmtMonto(p.datos_rt.montoAsegurado || 0, 'CRC')}</strong></div>
         <div><span class="text-slate-500">Tarifa:</span> <strong>${String(p.datos_rt.tarifa || 0).replace('.', ',')} %</strong></div>
         <div><span class="text-slate-500">Prima anual estimada:</span> <strong>${p.datos_rt.prima_anual_estimada ? fmtMonto(p.datos_rt.prima_anual_estimada, 'CRC') : '—'}</strong></div>
-        <div><span class="text-slate-500">Último movimiento:</span> <strong>${escapeHtml(p.datos_rt.tipo_renov_abon || '—')}</strong> • Cuota <strong>${escapeHtml(String(p.numero_cuota || p.datos_rt.cuota || ''))}</strong>${p.datos_rt.contrato_por_verificar ? ' <span class="px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-bold">Inicio del contrato por verificar</span>' : ''}</div>
+        <div><span class="text-slate-500">Último movimiento:</span> <strong>${escapeHtml(p.datos_rt.tipo_renov_abon || p.tipo_movimiento || '—')}</strong> • Cuota <strong>${escapeHtml(String(p.numero_cuota || p.datos_rt.cuota || ''))}</strong>${(!p.vigencia_contrato_desde && p.datos_rt.contrato_por_verificar !== false) ? ' <span class="px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-bold">Contrato por definir</span>' : ''}</div>
       </div>` : ''}
       ${p.cancelada_manual ? `<div class="p-2.5 rounded-xl bg-slate-100 border border-slate-300 text-[11px]"><strong>${escapeHtml(life.estatus)}</strong>${p.cancelacion_fecha ? ' el ' + fmtFecha(p.cancelacion_fecha) : ''}${p.cancelacion_por ? ' por ' + escapeHtml(ownerNombre(p.cancelacion_por)) : ''}${p.cancelacion_motivo ? ` — ${escapeHtml(p.cancelacion_motivo)}` : ''}</div>` : ''}
       ${(p.historial_estado || []).length ? `<details class="text-[11px]"><summary class="cursor-pointer font-bold text-slate-700">Historial de estado (${p.historial_estado.length})</summary><ul class="mt-1 space-y-0.5 pl-4 list-disc">${p.historial_estado.slice().reverse().map(h => `<li>${fmtFecha(h.fecha)} • ${escapeHtml(h.accion)}${h.motivo ? ': ' + escapeHtml(h.motivo) : ''} • ${escapeHtml(h.usuario || '')}</li>`).join('')}</ul></details>` : ''}
@@ -2757,8 +2896,9 @@ function modalPoliza(p, v = {}) {
      ? `<div><label class="block text-xs font-bold text-slate-700 mb-1">Producto 🔒 (póliza verificada)</label><input readonly value="${escapeHtml(lineaNombre(p.linea_id))}" class="${INPUT} bg-slate-100"><input type="hidden" name="linea_id" value="${p.linea_id || ''}"><p class="text-[11px] text-slate-500 mt-1">Para cambiar el producto, desbloquea primero la póliza desde su ficha.</p></div>`
      : selectCampo('linea_id', 'Producto / Línea SUGESE (tarifa de comisión)', [['', '— Sin producto —']].concat(lineas.map(l => [l.id, `${l.ramo} — ${l.nombre}${l.symb ? ' [' + l.symb + ']' : ''}`])), val('linea_id') || '', false)}${p && p.verificado ? '' : avisoLin}
    <div class="grid grid-cols-3 gap-3">${selectCampo('forma_pago', 'Forma de pago', FORMAS_PAGO.map(x => [x, x]), val('forma_pago') || 'Mensual')}${selectCampo('tipo_movimiento', 'Tipo de movimiento', MOVIMIENTOS.map(x => [x, x]), val('tipo_movimiento') || 'Emisión')}${selectCampo('moneda', 'Moneda', [['CRC', 'CRC ₡'], ['USD', 'USD $']], val('moneda') || 'CRC')}</div>
-   <div class="grid grid-cols-2 gap-3">${campo('prima_total', 'Prima bruta', { tipo: 'number', req: true, val: val('prima_total'), extra: 'step="0.01" min="0"' })}${campo('fecha_emision', 'Fecha de emisión', { tipo: 'date', req: true, val: val('fecha_emision') || val('fecha_desde') })}</div>
-   <div class="grid grid-cols-2 gap-3">${campo('vigencia_contrato_desde', 'Vigencia Contrato Desde', { tipo: 'date', req: true, val: val('vigencia_contrato_desde') || val('fecha_desde') })}${campo('vigencia_contrato_hasta', 'Vigencia Contrato Hasta (Anual)', { tipo: 'date', req: true, val: val('vigencia_contrato_hasta') || val('fecha_hasta') })}</div>
+   <div class="grid grid-cols-2 gap-3">${campo('prima_total', 'Prima bruta', { tipo: 'number', req: true, val: val('prima_total'), extra: 'step="0.01" min="0"' })}${campo('fecha_emision', 'Fecha de emisión (si no la sabes, déjala en blanco)', { tipo: 'date', val: val('fecha_emision') })}</div>
+   <div class="grid grid-cols-2 gap-3">${campo('vigencia_contrato_desde', 'Vigencia Contrato Desde', { tipo: 'date', val: val('vigencia_contrato_desde') })}${campo('vigencia_contrato_hasta', 'Vigencia Contrato Hasta (Anual)', { tipo: 'date', val: val('vigencia_contrato_hasta') })}</div>
+   <p class="text-[11px] text-slate-500 -mt-2">Lo que cambies aquí queda marcado como dato del usuario y ninguna carga de archivos lo vuelve a modificar.</p>
    <div class="grid grid-cols-2 gap-3">${campo('fecha_vencimiento', 'Vigencia Pago / Próximo Vencimiento', { tipo: 'date', req: true, val: val('fecha_vencimiento') })}${campo('fecha_limite_pago', 'Último día para pagar (Gracia)', { tipo: 'date', val: val('fecha_limite_pago') })}</div>
    ${esPolizaRT(val('numero_poliza'), val('linea_id')) ? (() => { const rt = (p && p.datos_rt) || {}; const rv = k => v['rt_' + k] !== undefined ? v['rt_' + k] : (rt[k] ?? ''); const corto = v.rt_periodo_corto !== undefined ? v.rt_periodo_corto === 'on' : !!rt.periodo_corto; return `<div class="p-3 rounded-xl bg-orange-50 border border-orange-200 space-y-2.5">
      <div class="text-xs font-extrabold text-orange-950">👷 Riesgos del Trabajo</div>
@@ -2782,10 +2922,12 @@ FORMS.poliza = fd => conTarea('poliza', async () => {
   const aseg = S.cat.aseguradoras.find(a => a.id === fd.get('aseguradora_id')), lin = S.cat.lineas.find(l => l.id === fd.get('linea_id')), num = String(fd.get('numero_poliza')).trim().toUpperCase();
   if (aseg && esAseguradoraINS(aseg)) { const rt = lin && lin.symb === 'RT'; if (rt ? !/^\d{7}$/.test(num) : num.length !== 16) throw new Error(rt ? 'La póliza RT del INS debe tener 7 dígitos.' : 'La póliza INS de Daños debe tener 16 caracteres.'); }
   const venc = fd.get('fecha_vencimiento');
-  const fEm = fd.get('fecha_emision') || fd.get('vigencia_contrato_desde') || venc;
-  const vDesde = fd.get('vigencia_contrato_desde') || fEm;
-  const vHasta = fd.get('vigencia_contrato_hasta') || addMonthsISO(vDesde, 12);
   const prev = fd.get('id') ? S.polizas.find(x => x.id === fd.get('id')) : null;
+  // v4.5: las fechas en blanco quedan «por definir» (no se inventan). Una fecha que el usuario cambia o digita pasa a origen USUARIO.
+  const fEm = fd.get('fecha_emision') || null;
+  const vDesde = fd.get('vigencia_contrato_desde') || null;
+  const vHasta = vDesde ? (fd.get('vigencia_contrato_hasta') || addMonthsISO(vDesde, 12)) : null;
+  const origenFecha = (nuevo, previo, origenPrevio) => !nuevo ? null : (prev && previo === nuevo ? (origenPrevio || null) : 'USUARIO');
   const modPol = num.length === 16 ? num.slice(-2) : String((prev && prev.mod_poliza) || (fd.get('tipo_movimiento') === 'Emisión' ? '00' : '01')).padStart(2, '0');
   let datosRt = prev ? prev.datos_rt || null : null;
   if (fd.has('rt_modalidad')) {
@@ -2799,6 +2941,8 @@ FORMS.poliza = fd => conTarea('poliza', async () => {
     numero_poliza: num, mod_poliza: modPol, forma_pago: fd.get('forma_pago'), tipo_movimiento: fd.get('tipo_movimiento'),
     moneda: fd.get('moneda'), prima_total: roundMoney(fd.get('prima_total')),
     fecha_emision: fEm, vigencia_contrato_desde: vDesde, vigencia_contrato_hasta: vHasta,
+    fecha_emision_origen: origenFecha(fEm, prev && prev.fecha_emision, prev && prev.fecha_emision_origen),
+    vigencia_contrato_origen: !vDesde ? null : (prev && prev.vigencia_contrato_desde === vDesde && prev.vigencia_contrato_hasta === vHasta ? (prev.vigencia_contrato_origen || null) : 'USUARIO'),
     fecha_desde: vDesde, fecha_hasta: vHasta, fecha_vencimiento: venc,
     fecha_limite_pago: fd.get('fecha_limite_pago') || addBusinessDaysISO(venc, 10), numero_cuota: prev ? prev.numero_cuota || 1 : 1,
     referencia: String(fd.get('referencia') || '').trim() || null, datos_rt: datosRt
@@ -3065,7 +3209,7 @@ ACC['cap-aplicar'] = () => conTarea('cap', async () => {
   });
   savePrefs({ ultimoReporteVencimientos: { archivo: ui.cap.archivo, fecha: getTodayISO(), ownerId: owner } });
   ui.cap = null;
-  toast(`Importación lista: ${r.nuevas} pólizas nuevas, ${r.actualizadas} actualizadas (${r.repartidas} repartidas a su cartera actual), ${r.clientes} asegurados nuevos.`);
+  toast(`Importación lista: ${r.nuevas} pólizas nuevas, ${r.actualizadas} actualizadas (${r.repartidas} repartidas a su cartera actual), ${r.clientes} asegurados nuevos.` + (r.fechas && (r.fechas.revisar || r.fechas.sinContrato || r.fechas.sinEmision) ? ` Fechas: ${r.fechas.sinContrato} sin contrato y ${r.fechas.sinEmision} sin emisión (por definir en la ficha)${r.fechas.revisar ? `, ${r.fechas.revisar} con vigencia por revisar` : ''}.` : ''), r.fechas && r.fechas.revisar ? 'info' : 'success');
 });
 
 function modalReciboIndividual(pref = {}) {
@@ -3076,8 +3220,10 @@ function modalReciboIndividual(pref = {}) {
   const pHasta = pref.periodoPagoHasta || addMonthsISO(pDesde, 1);
   const formaDed = pref.formaPago || deducirFormaPagoPeriodo(pDesde, pHasta);
   const noRenueva = lineaNoRenueva(pref.linea_id);
-  const vigDesde = noRenueva ? pDesde : (pref.fechaDesde || pDesde);
-  const vigHasta = noRenueva ? pHasta : (pref.fechaHasta || addMonthsISO(vigDesde, 12));
+  // v4.5: el contrato solo se propone si se conoce: no renueva = período del recibo; anual = el recibo; lo leído del comprobante;
+  // si no, queda en blanco («por definir») para que el usuario lo complete en la ficha.
+  const vigDesde = noRenueva ? pDesde : (pref.fechaDesde || (formaDed === 'Anual' ? pDesde : ''));
+  const vigHasta = noRenueva ? pHasta : (vigDesde ? (pref.fechaHasta || addMonthsISO(vigDesde, 12)) : '');
   const proxVenc = pref.proximoVencimiento || pHasta;
   const origenPago = ORIGENES_PAGO.includes(pref.origen) ? pref.origen : 'COMPROBANTE';
   const titulo = origenPago === 'CAJERO'
@@ -3125,8 +3271,8 @@ function modalReciboIndividual(pref = {}) {
             ${campo('periodo_pago_hasta', 'Recibo Pagado Hasta (= Próximo Vencimiento)', { tipo: 'date', req: true, val: pHasta, extra: 'data-act-change="recibo-fechas"' })}
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            ${campo('fecha_desde', 'Vigencia Contrato Desde', { tipo: 'date', req: true, val: vigDesde })}
-            ${campo('fecha_hasta', noRenueva ? 'Vigencia Hasta (= período del recibo, no renueva)' : 'Vigencia Contrato Hasta (1 Año)', { tipo: 'date', req: true, val: vigHasta })}
+            ${campo('fecha_desde', 'Vigencia Contrato Desde (opcional)', { tipo: 'date', val: vigDesde })}
+            ${campo('fecha_hasta', noRenueva ? 'Vigencia Hasta (= período del recibo, no renueva)' : 'Vigencia Contrato Hasta (1 Año)', { tipo: 'date', val: vigHasta })}
             ${campo('fecha_limite', 'Último día para pagar (Gracia)', { tipo: 'date', val: pref.fechaLimite || addBusinessDaysISO(proxVenc, 10) })}
           </div>
         </div>
@@ -3207,8 +3353,10 @@ FORMS['recibo-ind'] = fd => conTarea('recibo-ind', async () => {
   const pDesde = fd.get('periodo_pago_desde') || fd.get('fecha_desde');
   const pHasta = fd.get('periodo_pago_hasta') || addMonthsISO(pDesde, mesesCiclo(fd.get('forma_pago')));
   const noRenueva = lineaNoRenueva(fd.get('linea_id'));
-  const vigDesde = noRenueva ? pDesde : (fd.get('fecha_desde') || pDesde);
-  const vigHasta = noRenueva ? pHasta : (fd.get('fecha_hasta') || addMonthsISO(vigDesde, 12));
+  const vigDesdeUsuario = !noRenueva && fd.get('fecha_desde');
+  const vigDesde = noRenueva ? pDesde : (fd.get('fecha_desde') || (fd.get('forma_pago') === 'Anual' ? pDesde : null));
+  const vigHasta = noRenueva ? pHasta : (vigDesde ? (fd.get('fecha_hasta') || addMonthsISO(vigDesde, 12)) : null);
+  const origenVig = !vigDesde ? null : (vigDesdeUsuario ? 'USUARIO' : 'CALCULADA');
   // v4.3: en pólizas INS de 16 caracteres el módulo del número manda sobre el formulario (00 = Emisión).
   const tipoMov = numPol.length === 16 && /^\d{2}$/.test(numPol.slice(-2)) ? (numPol.slice(-2) === '00' ? 'Emisión' : 'Renovación') : (fd.get('tipo_movimiento') || 'Emisión');
   const modPol = numPol.length === 16 ? numPol.slice(-2) : (tipoMov === 'Emisión' ? '00' : '01');
@@ -3229,7 +3377,8 @@ FORMS['recibo-ind'] = fd => conTarea('recibo-ind', async () => {
       aseguradora_id: fd.get('aseguradora_id'), linea_id: lin ? lin.id : null, ramo: lin ? lin.ramo : null,
       numero_poliza: numPol, mod_poliza: modPol, forma_pago: fd.get('forma_pago'), tipo_movimiento: tipoMov,
       moneda: fd.get('moneda'), prima_total: monto,
-      fecha_emision: vigDesde, vigencia_contrato_desde: vigDesde, vigencia_contrato_hasta: vigHasta,
+      fecha_emision: null, fecha_emision_origen: null,
+      vigencia_contrato_desde: vigDesde, vigencia_contrato_hasta: vigHasta, vigencia_contrato_origen: origenVig,
       fecha_desde: vigDesde, fecha_hasta: vigHasta,
       fecha_vencimiento: pDesde,
       fecha_limite_pago: fd.get('fecha_limite') || addBusinessDaysISO(pHasta, 10),
