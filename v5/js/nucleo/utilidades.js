@@ -1,4 +1,4 @@
-const APP_VERSION = 'v5.0.0-a7';
+const APP_VERSION = 'v5.0.0-a8';
 const ESLOGAN_OFICIAL = 'Una administración inteligente y eficiente de la cartera de seguros para el Intermediario';
 const TZ_CR = 'America/Costa_Rica';
 const DEMO_PHONE8 = '88484955';

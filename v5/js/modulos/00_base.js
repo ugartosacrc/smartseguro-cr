@@ -163,11 +163,11 @@ function vistaLogin() {
   const err = F('loginErr');
   return `<div class="min-h-screen bg-gradient-to-br from-slate-950 via-[#0b2545] to-cyan-950 flex items-center justify-center p-4"><div class="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
   <div class="p-6 border-b border-slate-200 bg-slate-50">${logo(false, true)}</div>
-  <form data-form="login" class="p-6 space-y-4">${err ? `<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800">${escapeHtml(err)}</div>` : ''}
+  ${ui.restaurando ? '<div class="p-10 text-center text-sm font-bold text-slate-600">Verificando tu sesión…</div>' : `<form data-form="login" class="p-6 space-y-4">${err ? `<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800">${escapeHtml(err)}</div>` : ''}
     <div><label class="block text-xs font-bold text-slate-700 mb-1">Correo electrónico</label><input name="correo" type="email" required autocomplete="username" class="${INPUT}"></div>
     <div><label class="block text-xs font-bold text-slate-700 mb-1">Contraseña</label><input name="clave" type="password" required autocomplete="current-password" class="${INPUT}"></div>
     <button class="w-full py-3 rounded-xl bg-[#0b2545] hover:bg-slate-800 text-white font-extrabold text-sm shadow-md">${ocupado('login') ? 'Ingresando…' : 'Iniciar Sesión'}</button>
-    <p class="text-[11px] text-slate-500 text-center">Datos protegidos en la nube (Supabase) • Versión ${APP_VERSION}</p></form></div></div>`;
+    <p class="text-[11px] text-slate-500 text-center">Datos protegidos en la nube (Supabase) • Versión ${APP_VERSION}</p></form>`}</div></div>`;
 }
 
 function calcularBurbujasNav() {

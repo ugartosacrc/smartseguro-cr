@@ -21,6 +21,7 @@
       const el = document.getElementById('cr-live-clock');
       if (el) el.textContent = `${fmtFecha(getTodayISO())} ${getCostaRicaTime24()}`;
     }, 1000);
+    ui.restaurando = true;
     render();
     try {
       const { data } = await sb.auth.getSession();
@@ -28,13 +29,13 @@
         await cargarPerfil(data.session.user.id);
         await cargarDatos();
         S.vista = esSuper() && !S.sociedadId ? 'parametros' : 'dashboard';
-        render();
       }
     } catch (e) {
       S.perfil = null;
       ui.f.loginErr = errMsg(e);
-      render();
     }
+    ui.restaurando = false;
+    render();
   };
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', arrancar);
   else arrancar();
