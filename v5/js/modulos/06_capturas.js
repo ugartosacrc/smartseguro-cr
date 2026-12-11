@@ -19,7 +19,10 @@ async function leerLibro(file) { return XLSX.read(await file.arrayBuffer(), { ty
 function ownerCaptura() {
   if (!esAdmin()) return ownerPorDefecto();
   const l = getOwners();
+  if (ui.capOwner === SIN_ASIGNAR) return SIN_ASIGNAR;
   if (ui.capOwner && l.some(x => x.id === ui.capOwner)) return ui.capOwner;
+  // v5.0.0-a3: los archivos del INS traen toda la agencia; por defecto lo nuevo queda sin asignar
+  if (ui.capOwner === undefined || ui.capOwner === null) { ui.capOwner = SIN_ASIGNAR; return SIN_ASIGNAR; }
   ui.capOwner = ownerPorDefecto();
   return ui.capOwner;
 }
@@ -27,9 +30,14 @@ function filasCaptura() { const c = ui.cap; return c.filas.filter(f => !c.exCli.
 
 ARCHIVOS.vencimientos = async files => {
   if (!getOwners().length) throw new Error('Primero crea un Intermediario en la sociedad (Parámetros → Usuarios).');
-  const todasFilas = [], todosAvisos = [], nombres = [];
-  for (const file of files) {
-    const wb = await leerLibro(file);
+  const todasFilas = [], todosAvisos = [], nombres = [], archivos = [];
+  // v5.0.0-a3: huella de cada archivo; un archivo idéntico ya cargado no se repite.
+  const huellas = []; for (const file of files) { progreso('Leyendo archivos', huellas.length, files.length); huellas.push(await huellaArchivo(file)); }
+  const previas = await cargasPrevias(huellas);
+  for (const [fi, file] of files.entries()) {
+    const hash = huellas[fi], prev = previas.get(hash);
+    if (prev) { todosAvisos.unshift(`${file.name}: YA CARGADO el ${fmtFecha(String(prev.created_at).slice(0, 10))} (como «${prev.nombre_archivo}»). Se omitió para no repetirlo.`); continue; }
+    const wb = await leerLibro(file); let tipoArch = null;
     for (const sh of wb.SheetNames) {
       const { nombre, filas } = leerHojaFilas(wb, sh);
       if (!filas.length) continue;
@@ -37,20 +45,29 @@ ARCHIVOS.vencimientos = async files => {
       if (!tipo) { todosAvisos.push(`${file.name} [${nombre}]: formato no reconocido (debe ser Daños o RT).`); continue; }
       const r = tipo === 'RT' ? parseVencimientosRT(filas, nombre) : parseVencimientosDanos(filas);
       nombres.push(`${file.name} (${tipo})`);
+      r.filas.forEach(f => { f._hash = hash; });
+      if (!tipoArch) tipoArch = tipo === 'RT' ? 'VENC_RT' : 'VENC_DANOS';
       todasFilas.push(...r.filas);
       r.avisos.forEach(a => todosAvisos.push(`${file.name} → ${a}`));
     }
+    if (tipoArch) {
+      const meses = {}; todasFilas.filter(f => f._hash === hash && f.fechaVencimiento).forEach(f => { const m = f.fechaVencimiento.slice(0, 7); meses[m] = (meses[m] || 0) + 1; });
+      const mes = Object.keys(meses).sort((a, b) => meses[b] - meses[a])[0];
+      archivos.push({ nombre: file.name, hash, tipo: tipoArch, periodo: mes ? mes + '-01' : null });
+    }
   }
+  progreso(null);
+  if (!todasFilas.length && previas.size) throw new Error(todosAvisos.filter(a => /YA CARGADO/.test(a)).join('\n') || 'Archivo ya cargado.');
   if (!todasFilas.length) throw new Error('No se encontraron filas válidas en los archivos seleccionados.');
   const dep = depurarFilasVencimientos(todasFilas); dep.avisos.forEach(a => todosAvisos.unshift(a));
   const idPend = resolverIdentificacionesDanadas(dep.filas);
   const idAuto = dep.filas.filter(f => f.cliente.autoCorregida).length;
   if (idAuto) todosAvisos.unshift(`${idAuto} fila(s) con identificación dañada en el archivo se reconocieron automáticamente (corrección guardada o póliza ya registrada).`);
-  ui.cap = { archivo: [...new Set(nombres)].join(' + '), filas: dep.filas, avisos: todosAvisos, exCli: new Set(), exPol: new Set(), reasignar: false, paso: 1, idPend, idCorr: {} };
+  ui.cap = { archivo: [...new Set(nombres)].join(' + '), archivos, todasLineas: todasFilas, filas: dep.filas, avisos: todosAvisos, exCli: new Set(), exPol: new Set(), reasignar: false, paso: 1, idPend, idCorr: {} };
   if (idPend.length) setTimeout(() => toast(`URGENTE: ${idPend.length} asegurado(s) con la identificación dañada en el archivo. Corríjalos en la compuerta antes de continuar.`, 'error'), 50);
   toast(`${todasFilas.length} filas leídas de ${files.length} archivo(s).`, 'info');
 };
-CAMBIOS['cap-owner'] = el => { ui.capOwner = el.value; S.activoOwnerId = el.value; render(); };
+CAMBIOS['cap-owner'] = el => { ui.capOwner = el.value; if (el.value !== SIN_ASIGNAR) S.activoOwnerId = el.value; render(); };
 ACC['cap-reasignar'] = el => { ui.cap.reasignar = el.checked; render(); };
 ACC['cap-cli'] = el => { const s = ui.cap.exCli, k = el.dataset.k; if (el.checked) s.delete(k); else s.add(k); render(); };
 ACC['cap-pol'] = el => { const s = ui.cap.exPol, k = el.dataset.k; if (el.checked) s.delete(k); else s.add(k); render(); };
@@ -97,13 +114,22 @@ ACC['cap-aplicar'] = () => conTarea('cap', async () => {
   const owner = ownerCaptura();
   const plan = planificarImportacion(filasCaptura(), owner, !!ui.cap.reasignar);
   if (plan.omitidas.some(o => o.motivo === 'Sin intermediario destino válido')) throw new Error('Elija el intermediario destino para las pólizas y asegurados nuevos.');
+  progreso('Guardando pólizas y asegurados', null, null);
   const r = await aplicarImportacion(plan, owner);
+  // v5.0.0-a3: cada línea (de todos los meses cargados) confirma su recibo
+  let resRecibos = null;
+  try {
+    const excl = new Set([...ui.cap.exPol]), exclCli = new Set([...ui.cap.exCli]);
+    const lineas = (ui.cap.todasLineas || []).filter(f => !excl.has(f.numeroPoliza) && !exclCli.has(f.cliente.cedula));
+    resRecibos = await confirmarRecibosVencimientos(ui.cap.archivos || [], lineas);
+  } catch (e) { toast('Las pólizas se guardaron, pero no se pudieron confirmar los recibos: ' + errMsg(e), 'error'); }
   const numsEnReporte = new Set([...plan.nuevas, ...plan.actualizadas].map(f => f.numeroPoliza));
   S.polizas.forEach(p => {
     if (p.sociedad_id === S.sociedadId) p.en_reporte_vencimientos = numsEnReporte.has(p.numero_poliza);
   });
   savePrefs({ ultimoReporteVencimientos: { archivo: ui.cap.archivo, fecha: getTodayISO(), ownerId: owner } });
   ui.cap = null;
+  if (resRecibos) modalResultadoCarga(resRecibos);
   toast(`Importación lista: ${r.nuevas} pólizas nuevas, ${r.actualizadas} actualizadas (${r.repartidas} repartidas a su cartera actual), ${r.clientes} asegurados nuevos.` + (r.fechas && (r.fechas.revisar || r.fechas.sinContrato || r.fechas.sinEmision) ? ` Fechas: ${r.fechas.sinContrato} sin contrato y ${r.fechas.sinEmision} sin emisión (por definir en la ficha)${r.fechas.revisar ? `, ${r.fechas.revisar} con vigencia por revisar` : ''}.` : ''), r.fechas && r.fechas.revisar ? 'info' : 'success');
 });
 
@@ -310,8 +336,9 @@ VISTAS.capturas = () => {
     const tile = (n, t, col) => `<div class="p-3 rounded-xl ${col} text-center"><div class="text-2xl font-black tabular-nums">${n}</div><div class="text-[11px] font-bold">${t}</div></div>`;
     gate = `<div class="bg-white rounded-2xl border-2 border-amber-300 p-4 shadow-sm space-y-4"><div><h2 class="text-sm font-extrabold text-slate-900">🛡️ Compuerta de pre-verificación antes de incorporar a la BD</h2><p class="text-xs text-slate-500">${escapeHtml(c.archivo)}</p></div>
      <div class="grid grid-cols-2 md:grid-cols-4 gap-3">${tile(plan.nuevas.length, 'Pólizas nuevas', 'bg-emerald-50')}${tile(plan.actualizadas.length, 'Se actualizan', 'bg-blue-50')}${tile(plan.clientesNuevos.size, 'Asegurados nuevos', 'bg-violet-50')}${tile(plan.omitidas.length + c.avisos.length, 'Avisos / omitidas', 'bg-amber-50')}</div>
-     ${plan.repartidasOtrasCarteras > 0 ? `<div class="p-3 rounded-xl bg-cyan-50 border border-cyan-300 text-xs text-cyan-950 space-y-1.5"><div class="font-extrabold">🔀 Reparto Automático Multi-Cartera: ${plan.repartidasOtrasCarteras} póliza(s) ya existen en otros intermediarios de esta sociedad y se actualizarán automáticamente en su cartera actual.</div><label class="flex items-center gap-2 font-bold"><input type="checkbox" data-act="cap-reasignar" ${c.reasignar ? 'checked' : ''}> Forzar traslado de esas pólizas existentes a ${escapeHtml(ownerNombre(owner))}</label></div>` : ''}
-     ${esAdmin() ? `<div><label class="block text-xs font-bold text-slate-700 mb-1">Intermediario destino para pólizas y asegurados NUEVOS</label><select data-act-change="cap-owner" class="${INPUT} md:w-96">${owner ? '' : '<option value="">— Elija el intermediario destino —</option>'}${getOwners().map(o => `<option value="${o.id}" ${o.id === owner ? 'selected' : ''}>${escapeHtml(o.nombre)}</option>`).join('')}</select></div>` : `<p class="text-xs text-slate-600">Cartera destino: <strong>${escapeHtml(ownerNombre(owner))}</strong></p>`}
+     <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">Asignación de lo nuevo: <strong>${plan.porLicencia}</strong> por licencia del archivo • <strong>${plan.sinAsignar}</strong> sin asignar${plan.licenciaDesconocida ? ` • <span class="text-amber-800 font-bold">${plan.licenciaDesconocida} con licencia que no existe en la app</span>` : ''}. Las pólizas que ya existen siguen con su intermediario actual.</div>
+     ${plan.repartidasOtrasCarteras > 0 && owner !== SIN_ASIGNAR ? `<div class="p-3 rounded-xl bg-cyan-50 border border-cyan-300 text-xs text-cyan-950 space-y-1.5"><div class="font-extrabold">🔀 Reparto Automático Multi-Cartera: ${plan.repartidasOtrasCarteras} póliza(s) ya existen en otros intermediarios de esta sociedad y se actualizarán automáticamente en su cartera actual.</div><label class="flex items-center gap-2 font-bold"><input type="checkbox" data-act="cap-reasignar" ${c.reasignar ? 'checked' : ''}> Forzar traslado de esas pólizas existentes a ${escapeHtml(ownerNombre(owner))}</label></div>` : ''}
+     ${esAdmin() ? `<div><label class="block text-xs font-bold text-slate-700 mb-1">Pólizas y asegurados NUEVOS sin licencia reconocida</label><select data-act-change="cap-owner" class="${INPUT} md:w-96"><option value="${SIN_ASIGNAR}" ${owner === SIN_ASIGNAR ? 'selected' : ''}>Dejar sin asignar (bandeja para asignar después)</option>${getOwners().map(o => `<option value="${o.id}" ${o.id === owner ? 'selected' : ''}>${escapeHtml(o.nombre)}</option>`).join('')}</select></div>` : `<p class="text-xs text-slate-600">Cartera destino: <strong>${escapeHtml(ownerNombre(owner))}</strong></p>`}
      ${c.avisos.length ? `<ul class="text-[11px] text-amber-800 list-disc pl-5">${c.avisos.slice(0, 6).map(a => `<li>${escapeHtml(a)}</li>`).join('')}${c.avisos.length > 6 ? `<li>… y ${c.avisos.length - 6} avisos más</li>` : ''}</ul>` : ''}
      ${(c.idPend || []).length ? `<div class="p-3 rounded-xl bg-rose-50 border-2 border-rose-500 space-y-2"><div class="text-sm font-black text-rose-900">🚨 URGENTE: ${c.idPend.length} asegurado(s) con la identificación dañada en el archivo</div>
        <p class="text-[11px] text-rose-900">El archivo trae la cédula como texto en notación científica y perdió dígitos. Digite la identificación completa; queda guardada y en las próximas cargas se reconoce sola. No se puede continuar hasta corregirlas.</p>

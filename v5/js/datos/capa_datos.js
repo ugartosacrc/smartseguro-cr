@@ -110,6 +110,7 @@ function sincronizarIntermediarioActivo() {
 async function cargarDatos() {
   S.cargando = true;
   try {
+    progreso('Cargando datos: catálogos', 0, 6);
     const [aseg, lin, soc, lsim, puente] = await Promise.all([fetchAll('aseguradoras'), fetchAll('lineas'), fetchAll('sociedades'), fetchAll('linea_simbolos').catch(() => []), fetchAll('producto_codigos_ins').catch(() => [])]);
     S.cat.aseguradoras = aseg; S.cat.lineas = lin; S.cat.sociedades = soc; S.cat.lineaSimbolos = lsim; S.cat.puente = puente;
     const disponibles = sociedadesDisponiblesUsuario();
@@ -132,11 +133,15 @@ async function cargarDatos() {
       catch (_) { S.cat.provincias = []; S.cat.cantones = []; S.cat.distritos = []; }
     }
     try { S.traspasos = await fetchAll('historial_afiliacion'); } catch (_) { S.traspasos = []; }
+    progreso('Cargando datos: asegurados', 1, 6);
     S.clientes = S.sociedadId ? await fetchAll('clientes', f) : [];
+    progreso('Cargando datos: pólizas', 2, 6);
     S.polizas = S.sociedadId ? await fetchAll('polizas', f) : [];
+    progreso('Cargando datos: recibos', 3, 6);
     // v5.0.0-a2: recibos vigentes (sin anulados). Si la tabla no es accesible, la app sigue sin ellos.
     try { S.recibos = S.sociedadId ? await fetchAll('recibos', x => f(x).neq('estado_cobro', 'ANULADO')) : []; } catch (_) { S.recibos = []; }
 
+    progreso('Cargando datos: pagos', 4, 6);
     if (S.sociedadId) {
       if (esAsistente) {
         try { S.pagos = await fetchAll('pagos_operativos', x => f(x).gte('fecha_pago', addMonthsISO(getTodayISO(), -14))); }
@@ -157,10 +162,11 @@ async function cargarDatos() {
       S.pagos = []; S.refsAplicadas = new Set(); S.refsPoliza = new Set();
     }
 
+    progreso('Cargando datos: tipo de cambio', 5, 6);
     S.tc = (await q(sb.from('tipo_cambio_historial').select('*').range(0, 999))).sort((a, b) => (b.fecha + b.hora).localeCompare(a.fecha + a.hora));
     rebuildIndexes();
     sincronizarIntermediarioActivo();
-  } finally { S.cargando = false; }
+  } finally { S.cargando = false; progreso(null); }
 }
 
 async function importarCatalogosSugese(cats) {
@@ -206,14 +212,21 @@ async function importarCatalogosSugese(cats) {
   return resumen;
 }
 
+// v5.0.0-a3: destino especial para pólizas nuevas sin dueño identificado (bandeja «sin asignar»)
+const SIN_ASIGNAR = '__SIN_ASIGNAR__';
+const normLic = v => String(v || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
 function planificarImportacion(filas, ownerIdDestino, reasignarForzado = false) {
+  const sinAsig = ownerIdDestino === SIN_ASIGNAR;
+  if (sinAsig) ownerIdDestino = null;
   const dueno = S.cat.perfiles.find(x => x.id === ownerIdDestino);
   const sociedadId = dueno ? dueno.sociedad_id : S.sociedadId;
   const polSocPorNum = new Map(S.polizas.filter(p => p.sociedad_id === sociedadId).map(p => [p.numero_poliza, p]));
   const polSocPorPref = indicePrefijoPoliza(S.polizas.filter(p => p.sociedad_id === sociedadId));
   const clientesPorOwnerCed = new Set(S.clientes.filter(c => c.sociedad_id === sociedadId).map(c => `${c.owner_id}|${c.cedula}`));
 
-  const plan = { nuevas: [], actualizadas: [], repartidasOtrasCarteras: 0, clientesNuevos: new Map(), omitidas: [], revisarNoRenueva: [] };
+  const plan = { nuevas: [], actualizadas: [], repartidasOtrasCarteras: 0, clientesNuevos: new Map(), omitidas: [], revisarNoRenueva: [], porLicencia: 0, sinAsignar: 0, licenciaDesconocida: 0 };
+  // v5.0.0-a3: licencia del agente/corredor (columna opcional del archivo) → su perfil en esta sociedad
+  const perfPorLic = new Map(S.cat.perfiles.filter(p => p.sociedad_id === sociedadId && p.licencia_sugese && p.activo !== false).map(p => [normLic(p.licencia_sugese), p.id]));
   const asegInsPlan = S.cat.aseguradoras.find(a => esAseguradoraINS(a));
   filas.forEach(f => {
     if (!f.cliente.cedula) { plan.omitidas.push({ fila: f, motivo: 'Sin cédula del asegurado' }); return; }
@@ -225,8 +238,15 @@ function planificarImportacion(filas, ownerIdDestino, reasignarForzado = false) 
     if (exSoc && exSoc.fecha_vencimiento && f.fechaVencimiento && f.fechaVencimiento < exSoc.fecha_vencimiento) {
       plan.omitidas.push({ fila: f, motivo: `Vencimiento del archivo (${fmtFecha(f.fechaVencimiento)}) anterior al registrado (${fmtFecha(exSoc.fecha_vencimiento)})` }); return;
     }
-    const ownerFinal = (exSoc && !reasignarForzado) ? exSoc.owner_id : ownerIdDestino;
-    if (!ownerFinal) { plan.omitidas.push({ fila: f, motivo: 'Sin intermediario destino válido' }); return; }
+    let ownerFinal;
+    if (exSoc && !reasignarForzado) ownerFinal = exSoc.owner_id || null;
+    else {
+      const idLic = f.licencia ? perfPorLic.get(normLic(f.licencia)) : null;
+      if (idLic) { ownerFinal = idLic; if (!exSoc) plan.porLicencia += 1; }
+      else { if (f.licencia) plan.licenciaDesconocida += 1; ownerFinal = ownerIdDestino || null; }
+    }
+    if (!ownerFinal && !sinAsig && !(exSoc && !exSoc.owner_id)) { plan.omitidas.push({ fila: f, motivo: 'Sin intermediario destino válido' }); return; }
+    if (!ownerFinal && !exSoc) plan.sinAsignar += 1;
 
     if (exSoc && exSoc.owner_id !== ownerIdDestino && !reasignarForzado) {
       plan.repartidasOtrasCarteras += 1;
@@ -296,7 +316,7 @@ async function aplicarImportacion(plan, ownerIdDestino) {
   if (!sociedadId) throw new Error('Selecciona una sociedad e intermediario destino válidos.');
 
   const nuevosClientes = [...plan.clientesNuevos.values()].map(c => ({
-    id: uid(), sociedad_id: sociedadId, owner_id: c.owner_id || ownerIdDestino,
+    id: uid(), sociedad_id: sociedadId, owner_id: c.owner_id !== undefined ? c.owner_id : (ownerIdDestino === SIN_ASIGNAR ? null : ownerIdDestino),
     cedula: c.cedula, nombre: c.nombre || c.cedula, tipo_identificacion: deducirTipoId(c.cedula),
     ...repartirTelefonos(c.telefono, null), fecha_nacimiento: null, verificado: false, identidad_verificada: false, contacto_verificado: false,
     identificacion_archivo: c.idArchivo ? [c.idArchivo] : [],
@@ -350,7 +370,7 @@ async function aplicarImportacion(plan, ownerIdDestino) {
     if (ex && !esRT && f.referencia && ex.referencia && f.referencia !== ex.referencia) { evento(`Cambio de vehículo: ${ex.referencia} → ${f.referencia}`); referencia = f.referencia; }
     if (esRT) referencia = f.referencia || referencia;
     if (f._revisarNoRenueva) evento('Revisar: producto marcado «no renueva» aparece en el listado de vencimientos');
-    const ownerFinal = f._ownerFinal || (ex ? ex.owner_id : ownerIdDestino);
+    const ownerFinal = f._ownerFinal !== undefined ? f._ownerFinal : (ex ? ex.owner_id : (ownerIdDestino === SIN_ASIGNAR ? null : ownerIdDestino));
     const cliObj = cliPorOwnerCed.get(`${ownerFinal}|${f.cliente.cedula}`);
     if (!cliObj) return;
     // Si la póliza ya tiene línea se respeta (puede estar verificada/protegida); si no, se resuelve por símbolo.

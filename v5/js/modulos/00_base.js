@@ -33,12 +33,14 @@ function polVisibles() {
   if (esAsist()) return S.polizas.filter(p => p.owner_id === S.perfil.agente_id);
   if (!esAdmin()) return S.polizas.filter(p => p.owner_id === S.perfil.id);
   const a = F('agente', 'TODOS');
+  if (a === 'SIN') return S.polizas.filter(p => !p.owner_id);
   return a !== 'TODOS' ? S.polizas.filter(p => p.owner_id === a) : S.polizas;
 }
 function cliVisibles() {
   if (esAsist()) return S.clientes.filter(c => c.owner_id === S.perfil.agente_id);
   if (!esAdmin()) return S.clientes.filter(c => c.owner_id === S.perfil.id);
   const a = F('agente', 'TODOS');
+  if (a === 'SIN') return S.clientes.filter(c => !c.owner_id);
   return a !== 'TODOS' ? S.clientes.filter(c => c.owner_id === a) : S.clientes;
 }
 function pagVisibles() {
@@ -52,6 +54,7 @@ function selAgente() {
   const owners = getOwners();
   return `<select data-in="agente" class="${SEL}">
     <option value="TODOS">Toda la sociedad (${owners.length} intermediario(s))</option>
+    <option value="SIN" ${F('agente') === 'SIN' ? 'selected' : ''}>Sin asignar (${S.polizas.filter(p => !p.owner_id).length} pólizas)</option>
     ${S.perfil && S.perfil.es_agente ? `<option value="${S.perfil.id}" ${F('agente') === S.perfil.id ? 'selected' : ''}>⭐ Mi cartera propia (${escapeHtml(S.perfil.nombre)})</option>` : ''}
     ${owners.filter(a => a.id !== S.perfil.id).map(a => `<option value="${a.id}" ${F('agente') === a.id ? 'selected' : ''}>${escapeHtml(a.nombre)}</option>`).join('')}
   </select>`;
@@ -103,7 +106,8 @@ function renderModal() {
 const modalBtns = (ok = 'Guardar') => `<div class="flex justify-end gap-2 pt-3"><button type="button" data-act="cerrar-modal" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold">Salir sin cambios</button><button class="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold">${ok}</button></div>`;
 const campo = (n, t, o = {}) => `<div><label class="block text-xs font-bold text-slate-700 mb-1">${t}${o.req ? ' *' : ''}</label><input name="${n}" type="${o.tipo || 'text'}" ${o.req ? 'required' : ''} value="${escapeHtml(o.val ?? '')}" ${o.extra || ''} class="${INPUT}"></div>`;
 const selectCampo = (n, t, ops, val, req = true, extra = '') => `<div><label class="block text-xs font-bold text-slate-700 mb-1">${t}${req ? ' *' : ''}</label><select name="${n}" ${req ? 'required' : ''} ${extra} class="${INPUT}">${ops.map(([v, l]) => `<option value="${escapeHtml(v)}" ${String(v) === String(val) ? 'selected' : ''}>${escapeHtml(l)}</option>`).join('')}</select></div>`;
-async function conTarea(nombre, fn) { ui.tarea = nombre; ui.progreso = { texto: 'Procesando', hecho: null, total: null }; render(); try { await fn(); } catch (e) { toast(errMsg(e), 'error'); } finally { ui.tarea = ''; ui.progreso = null; render(); } }
+const TAREA_ETQ = { login: 'Iniciando sesión y cargando datos', cap: 'Aplicando la carga', tc: 'Consultando tipo de cambio', 'recalc-pd': 'Recalculando comisiones', dup: 'Fusionando duplicados', concCom: 'Conciliando comisiones' };
+async function conTarea(nombre, fn) { ui.tarea = nombre; ui.progreso = { texto: TAREA_ETQ[nombre] || 'Procesando', hecho: null, total: null }; render(); try { await fn(); } catch (e) { toast(errMsg(e), 'error'); } finally { ui.tarea = ''; ui.progreso = null; render(); } }
 const ocupado = n => ui.tarea === n;
 
 function paginar(clave, lista, pp = 40) {

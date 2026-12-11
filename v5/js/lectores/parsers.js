@@ -337,6 +337,7 @@ function parseVencimientosDanos(rows) {
       fechaEmision: fDesde || venc, fechaDesde: fDesde, fechaHasta: fHasta,
       fechaVencimiento: venc, fechaLimitePago: parseInsDateAAAAMMDD(pick(r, 'FECHALIMPAGO', 'FECHALIMITEPAGO')) || '',
       numeroCuota: Math.min(60, Math.max(1, parseInt(pick(r, 'CUOTA'), 10) || 1)),
+      licencia: String(pick(r, 'LICENCIA', 'LICENCIA_AGENTE', 'LICENCIA_SUGESE', 'LIC_SUGESE', 'LICENCIA SUGESE') || '').trim(),
       cliente: { cedula, nombre: String(pick(r, 'NOMASE')).trim(), telefono: telefonoCliente(pick(r, 'TELEFO')), direccion: String(pick(r, 'DIRECCION')).trim() },
       referencia: decodificarPlaca(pick(r, 'PLACA')), placaRevisar: placaDesconocida(pick(r, 'PLACA')),
       datosExtra: { montoAsegurado: Number(pick(r, 'MONTOASEGURADO')) || 0 }
@@ -385,6 +386,7 @@ function parseVencimientosRT(rows, nombreHoja = '') {
       prima: roundMoney(Number(pick(r, 'PRIMA')) || 0),
       fechaEmision: null, fechaDesde: null, fechaHasta: null, fechaVencimiento: desde, esAbonoRT: esAbono, mesesCicloRT: meses,
       fechaLimitePago: parseInsDateAAAAMMDD(pick(r, 'FECHALIMITEPAGO', 'FECHALIMPAGO')) || '', numeroCuota: cuota,
+      licencia: String(pick(r, 'LICENCIA', 'LICENCIA_AGENTE', 'LICENCIA_SUGESE', 'LIC_SUGESE', 'LICENCIA SUGESE') || '').trim(),
       cliente: { cedula, nombre: componerNombreRT(cedula, pick(r, 'NOMBRE'), pick(r, 'APELLIDO1'), pick(r, 'APELLIDO2')), telefono: telefonoCliente(pick(r, 'TELEFONO')), direccion: String(pick(r, 'DIRECCION')).trim() },
       referencia: referenciaRT(Number(pick(r, 'MASEGURADO')) || 0, Number(pick(r, 'TARIFA')) || 0),
       datosExtra: { rt: { tarifa: Number(pick(r, 'TARIFA')) || 0, montoAsegurado: Number(pick(r, 'MASEGURADO')) || 0, modalidad, periodo_corto: rtModalidadCorta(modalidad), renovAbon, tipo_renov_abon: '', cuota, mesesCiclo: meses, periodoDesde: desde, periodoHasta: hasta, recibo: String(pick(r, 'RECIBO')), fechaRecibo: parseInsDateAAAAMMDD(pick(r, 'FRECIBO')), hoja: nombreHoja } }
