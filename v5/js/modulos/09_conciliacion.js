@@ -75,11 +75,11 @@ VISTAS.conciliacion = () => {
         if (i.estado === 'LISTO') {
           const p = i.polizasEncontradas[0].poliza;
           det = `<div class="font-mono font-bold text-emerald-900">${escapeHtml(p.numero_poliza)} <span class="font-sans text-[10px] text-slate-500">(${escapeHtml(ownerNombre(p.owner_id))})</span></div>
-            <div class="text-[11px] text-slate-500">${escapeHtml(clienteDe(p).nombre || '')} • prima ${fmtMonto(p.prima_total, p.moneda)}${Math.abs(i.diferenciaPct || 0) > 0 ? ` • <span class="text-amber-700 font-bold">dif. ${i.diferenciaPct > 0 ? '+' : ''}${i.diferenciaPct}%</span>` : ''}</div>
+            <div class="text-[11px] text-slate-500">${mayusHtml(clienteDe(p).nombre || '')} • prima ${fmtMonto(p.prima_total, p.moneda)}${Math.abs(i.diferenciaPct || 0) > 0 ? ` • <span class="text-amber-700 font-bold">dif. ${i.diferenciaPct > 0 ? '+' : ''}${i.diferenciaPct}%</span>` : ''}</div>
             <label class="inline-flex items-center gap-1 mt-1 text-[10px] font-bold text-slate-600"><input type="checkbox" data-act="conc-ajuste" data-k="${escapeHtml(i.recibo)}" ${c.soloAjuste.has(i.recibo) ? 'checked' : ''}> Endoso / Ajuste (no avanzar venc.)</label>`;
         } else if (i.estado === 'MULTIPOLIZA') {
           const suma = multiSuma(i, c), dif = roundMoney(suma - Number(i.montoRecibo || 0));
-          det = i.polizasEncontradas.map(x => { const k = i.recibo + '|' + x.poliza.id; return `<div class="flex items-center justify-end gap-2 mb-1"><input type="checkbox" data-act="conc-multi-pol" data-k="${escapeHtml(k)}" ${c.multiPolOff.has(k) ? '' : 'checked'}><span class="font-mono text-[11px]">${escapeHtml(x.poliza.numero_poliza)}</span><span class="text-[10px] text-slate-500 max-w-[140px] truncate" title="${escapeHtml(x.poliza.referencia || '')}">${escapeHtml(x.poliza.referencia || clienteDe(x.poliza).nombre || '')}</span><input type="number" step="0.01" data-act-change="conc-monto" data-k="${escapeHtml(k)}" value="${escapeHtml(c.montos[k] ?? '')}" placeholder="Monto" class="w-28 px-2 py-1 rounded-lg border border-slate-300 text-xs text-right"></div>`; }).join('')
+          det = i.polizasEncontradas.map(x => { const k = i.recibo + '|' + x.poliza.id; return `<div class="flex items-center justify-end gap-2 mb-1"><input type="checkbox" data-act="conc-multi-pol" data-k="${escapeHtml(k)}" ${c.multiPolOff.has(k) ? '' : 'checked'}><span class="font-mono text-[11px]">${escapeHtml(x.poliza.numero_poliza)}</span><span class="text-[10px] text-slate-500 max-w-[140px] truncate" title="${mayusHtml(x.poliza.referencia || '')}">${mayusHtml(x.poliza.referencia || clienteDe(x.poliza).nombre || '')}</span><input type="number" step="0.01" data-act-change="conc-monto" data-k="${escapeHtml(k)}" value="${escapeHtml(c.montos[k] ?? '')}" placeholder="Monto" class="w-28 px-2 py-1 rounded-lg border border-slate-300 text-xs text-right"></div>`; }).join('')
             + `<div class="text-[11px] font-bold ${Math.abs(dif) <= 1 ? 'text-emerald-700' : 'text-amber-700'}">Suma ${fmtMonto(suma, i.moneda)} • ${Math.abs(dif) <= 1 ? '✓ Cuadra con el recibo' : `Diferencia ${fmtMonto(dif, i.moneda)}`}</div>`
             + (i.polizasEncontradas.length ? '' : '<div class="text-[11px] text-rose-700">Ninguna póliza del recibo está en la cartera.</div>');
         } else if (i.estado === 'NO_ENCONTRADA') {
@@ -137,7 +137,7 @@ ACC['conc-subsanar'] = el => {
         <input type="hidden" name="recibo" value="${escapeHtml(item.recibo)}">
         <div><label class="block text-xs font-bold text-slate-700 mb-1">Vía 1: Vincular contra una póliza existente (digite el número)</label>
           <input name="poliza_num" list="dl-conc-polizas" required value="${escapeHtml(sugeridas.split(' ')[0] || '')}" placeholder="Número de póliza…" class="${INPUT} font-mono uppercase">
-          <datalist id="dl-conc-polizas">${polVisibles().map(p => `<option value="${escapeHtml(p.numero_poliza)}">${escapeHtml(clienteDe(p).nombre || '')} — ${fmtMonto(p.prima_total, p.moneda)}</option>`).join('')}</datalist>
+          <datalist id="dl-conc-polizas">${polVisibles().map(p => `<option value="${escapeHtml(p.numero_poliza)}">${mayusHtml(clienteDe(p).nombre || '')} — ${fmtMonto(p.prima_total, p.moneda)}</option>`).join('')}</datalist>
           <p class="text-[11px] text-slate-500 mt-1">Acepta el número completo o sus últimos dígitos (si solo una póliza coincide).</p></div>
         ${modalBtns('Vincular y pasar a Listo')}
       </form>

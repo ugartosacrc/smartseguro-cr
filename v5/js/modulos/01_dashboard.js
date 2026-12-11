@@ -94,8 +94,8 @@ VISTAS.dashboard = () => {
     <h2 class="text-xs font-extrabold uppercase text-slate-700 mb-2.5">🎂 Cumpleaños del mes (${mes}/${anio}) — personas físicas (${cumple.length})</h2>
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
       ${cumple.length ? cumple.map(c => `<div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs">
-        <div class="font-bold text-slate-900"><button data-act="cli-ficha" data-id="${c.id}" class="hover:text-emerald-800 hover:underline text-left">${escapeHtml(c.nombre_contacto || c.nombre)}</button></div>
-        ${c.nombre_contacto ? `<div class="text-[11px] text-slate-600">Asegurado: ${escapeHtml(c.nombre)}</div>` : ''}
+        <div class="font-bold text-slate-900"><button data-act="cli-ficha" data-id="${c.id}" class="hover:text-emerald-800 hover:underline text-left">${mayusHtml(c.nombre_contacto || c.nombre)}</button></div>
+        ${c.nombre_contacto ? `<div class="text-[11px] text-slate-600">Asegurado: ${mayusHtml(c.nombre)}</div>` : ''}
         <div class="font-mono text-[11px] text-slate-600">Nac: ${fmtFecha(c.fecha_nacimiento)} • Tel: ${escapeHtml(c.telefono || '—')}</div>
       </div>`).join('') : '<div class="text-xs text-slate-400">No hay personas físicas con cumpleaños en este mes.</div>'}
     </div>

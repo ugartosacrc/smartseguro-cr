@@ -47,7 +47,7 @@ VISTAS.clientes = () => {
             return `<tr class="hover:bg-slate-50">
               <td class="px-4 py-2.5"><input type="checkbox" data-act="cli-sel" data-id="${c.id}" ${ui.cliSel.has(c.id) ? 'checked' : ''}></td>
               <td class="px-4 py-2.5 font-mono font-bold">${escapeHtml(c.cedula)}<div class="font-sans font-normal text-[10px] ${c.tipo_identificacion ? 'text-slate-500' : 'text-amber-700 font-bold'}">${escapeHtml((TIPOS_ID.find(t => t[0] === c.tipo_identificacion) || [])[1] || '⚠️ Tipo por definir')}</div></td>
-              <td class="px-4 py-2.5"><button data-act="cli-ficha" data-id="${c.id}" class="font-bold text-slate-900 hover:text-emerald-800 hover:underline text-left">${escapeHtml(c.nombre)}</button>${esAdmin() ? `<div class="text-[10px] text-slate-500">Cartera: ${escapeHtml(ownerNombre(c.owner_id))}</div>` : ''}</td>
+              <td class="px-4 py-2.5"><button data-act="cli-ficha" data-id="${c.id}" class="font-bold text-slate-900 hover:text-emerald-800 hover:underline text-left">${mayusHtml(c.nombre)}</button>${esAdmin() ? `<div class="text-[10px] text-slate-500">Cartera: ${escapeHtml(ownerNombre(c.owner_id))}</div>` : ''}</td>
               <td class="px-4 py-2.5 text-slate-700">${escapeHtml(c.nombre_contacto || '—')}</td>
               <td class="px-4 py-2.5"><div>${escapeHtml(c.telefono || '—')}${c.telefono_secundario ? ` <span class="text-slate-400">/ ${escapeHtml(c.telefono_secundario)}</span>` : ''}</div><div class="text-[11px] text-slate-500">${escapeHtml(c.correo || '')}</div>${c.direccion_revisar ? '<div class="text-[10px] font-bold text-amber-700">⚠️ Dirección por corregir</div>' : ''}</td>
               <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full bg-slate-100 font-extrabold text-slate-800">${cntPol} póliza(s)</span></td>
@@ -84,18 +84,18 @@ function modalFichaCliente(c) {
   if (!c) return;
   const pols = S.polizas.filter(p => p.cliente_id === c.id);
   const verif = c.identidad_verificada && c.contacto_verificado;
-  abrirModal(`Ficha de Asegurado — ${c.nombre}`, `
+  abrirModal(`Ficha de Asegurado — ${mayus(c.nombre)}`, `
     <div class="space-y-4 text-xs">
       ${c.direccion_revisar ? '<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-bold">⚠️ La dirección quedó sin provincia, cantón o distrito (se cargó desde un archivo o cambió el catálogo). Complétalos en Editar; no son obligatorios.</div>' : ''}
       ${c.telefono ? '' : '<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">📵 Falta el celular: los avisos por WhatsApp necesitan un teléfono principal móvil.</div>'}
       <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div><span class="text-slate-500">Identificación:</span> <strong class="font-mono">${escapeHtml(c.cedula)}</strong> <span class="${c.tipo_identificacion ? 'text-slate-500' : 'text-amber-700 font-bold'}">(${escapeHtml((TIPOS_ID.find(t => t[0] === c.tipo_identificacion) || [])[1] || '⚠️ tipo por definir: edite el asegurado')})</span></div>
         <div><span class="text-slate-500">Verificación:</span> <strong>${verif ? '🛡️ Verificado' : '⏳ Pendiente'}</strong></div>
-        <div><span class="text-slate-500">Asegurado:</span> <strong>${escapeHtml(c.nombre)}</strong></div>
+        <div><span class="text-slate-500">Asegurado:</span> <strong>${mayusHtml(c.nombre)}</strong></div>
         <div><span class="text-slate-500">Nombre Contacto:</span> <strong>${escapeHtml(c.nombre_contacto || '—')}</strong></div>
         <div><span class="text-slate-500">Teléfono (celular):</span> <strong class="font-mono">${escapeHtml(c.telefono || 'En blanco')}</strong>${c.telefono_secundario ? ` <span class="text-slate-500">• 2.°:</span> <strong class="font-mono">${escapeHtml(c.telefono_secundario)}</strong>` : ''}</div>
         <div><span class="text-slate-500">Correo:</span> <strong>${escapeHtml(c.correo || 'En blanco')}</strong></div>
-        <div class="sm:col-span-2"><span class="text-slate-500">Dirección:</span> <strong>${escapeHtml(direccionTexto(c) || 'En blanco')}</strong></div>
+        <div class="sm:col-span-2"><span class="text-slate-500">Dirección:</span> <strong>${mayusHtml(direccionTexto(c) || 'En blanco')}</strong></div>
         <div><span class="text-slate-500">Cumpleaños:</span> <strong class="font-mono">${c.fecha_nacimiento ? fmtFecha(c.fecha_nacimiento) : 'En blanco'}</strong></div>
         <div><span class="text-slate-500">Cartera:</span> <strong>${escapeHtml(ownerNombre(c.owner_id))}</strong></div>
       </div>
@@ -121,7 +121,7 @@ function direccionTexto(c) {
 }
 function modalCliente(c, v = null) {
   const owners = getOwners();
-  const ownerOpts = owners.length ? owners.map(o => [o.id, o.nombre]) : [[S.perfil.id, S.perfil.nombre]];
+  const ownerOpts = owners.length ? owners.map(o => [o.id, mayus(o.nombre)]) : [[S.perfil.id, mayus(S.perfil.nombre)]];
   const val = (k, d = '') => v && v[k] !== undefined ? v[k] : (c && c[k] !== undefined && c[k] !== null ? c[k] : d);
   // Dirección: listas dependientes provincia → cantón → distrito
   const dAct = (S.cat.distritos || []).find(x => x.codigo === Number(val('distrito_codigo')));
@@ -144,9 +144,9 @@ function modalCliente(c, v = null) {
      <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
        <div><label class="block text-xs font-bold text-slate-700 mb-1">País</label><select name="pais" data-act-change="cli-geo" class="${INPUT}">${['Costa Rica', 'Otro país'].map(x => `<option ${(x === 'Costa Rica') === (pais === 'Costa Rica') ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
        ${pais === 'Costa Rica' ? `
-       <div><label class="block text-xs font-bold text-slate-700 mb-1">Provincia</label><select name="provincia" data-act-change="cli-geo" class="${INPUT}"><option value="">—</option>${(S.cat.provincias || []).map(x => `<option value="${x.codigo}" ${String(x.codigo) === String(prov) ? 'selected' : ''}>${escapeHtml(x.nombre)}</option>`).join('')}</select></div>
-       <div><label class="block text-xs font-bold text-slate-700 mb-1">Cantón</label><select name="canton" data-act-change="cli-geo" class="${INPUT}" ${prov ? '' : 'disabled'}><option value="">—</option>${cantones.map(x => `<option value="${x.codigo}" ${String(x.codigo) === String(cant) ? 'selected' : ''}>${escapeHtml(x.nombre)}</option>`).join('')}</select></div>
-       <div><label class="block text-xs font-bold text-slate-700 mb-1">Distrito</label><select name="distrito_codigo" class="${INPUT}" ${cant ? '' : 'disabled'}><option value="">—</option>${distritos.map(x => `<option value="${x.codigo}" ${String(x.codigo) === String(val('distrito_codigo')) ? 'selected' : ''}>${escapeHtml(x.nombre)}</option>`).join('')}</select></div>` : `<div class="sm:col-span-3"><label class="block text-xs font-bold text-slate-700 mb-1">Nombre del país</label><input name="pais_otro" value="${escapeHtml(pais !== 'Costa Rica' && pais !== 'Otro país' ? pais : (v && v.pais_otro) || '')}" class="${INPUT}"></div>`}
+       <div><label class="block text-xs font-bold text-slate-700 mb-1">Provincia</label><select name="provincia" data-act-change="cli-geo" class="${INPUT}"><option value="">—</option>${(S.cat.provincias || []).map(x => `<option value="${x.codigo}" ${String(x.codigo) === String(prov) ? 'selected' : ''}>${mayusHtml(x.nombre)}</option>`).join('')}</select></div>
+       <div><label class="block text-xs font-bold text-slate-700 mb-1">Cantón</label><select name="canton" data-act-change="cli-geo" class="${INPUT}" ${prov ? '' : 'disabled'}><option value="">—</option>${cantones.map(x => `<option value="${x.codigo}" ${String(x.codigo) === String(cant) ? 'selected' : ''}>${mayusHtml(x.nombre)}</option>`).join('')}</select></div>
+       <div><label class="block text-xs font-bold text-slate-700 mb-1">Distrito</label><select name="distrito_codigo" class="${INPUT}" ${cant ? '' : 'disabled'}><option value="">—</option>${distritos.map(x => `<option value="${x.codigo}" ${String(x.codigo) === String(val('distrito_codigo')) ? 'selected' : ''}>${mayusHtml(x.nombre)}</option>`).join('')}</select></div>` : `<div class="sm:col-span-3"><label class="block text-xs font-bold text-slate-700 mb-1">Nombre del país</label><input name="pais_otro" value="${escapeHtml(pais !== 'Costa Rica' && pais !== 'Otro país' ? pais : (v && v.pais_otro) || '')}" class="${INPUT}"></div>`}
      </div>
      ${campo('direccion_detalle', 'Detalle de la dirección', { val: val('direccion_detalle') })}
    </div>
@@ -167,7 +167,7 @@ ACC['cli-nuevo'] = () => modalCliente(null);
 ACC['cli-editar'] = el => modalCliente(S.clientes.find(c => c.id === el.dataset.id));
 ACC['cli-borrar'] = el => {
   const c = S.clientes.find(x => x.id === el.dataset.id); if (!c) return;
-  abrirModal('Confirmar eliminación de asegurado', `<div class="space-y-4 text-xs"><p>¿Eliminar definitivamente de Supabase a <strong>${escapeHtml(c.nombre)}</strong> (<span class="font-mono">${escapeHtml(c.cedula)}</span>)?</p><div class="flex justify-end gap-2"><button data-act="cerrar-modal" class="px-4 py-2 rounded-xl border border-slate-300 font-semibold">Salir sin cambios</button><button data-act="cli-borrar-ok" data-id="${c.id}" class="px-4 py-2 rounded-xl bg-rose-600 text-white font-extrabold">🗑️ Sí, eliminar</button></div></div>`, 'max-w-md');
+  abrirModal('Confirmar eliminación de asegurado', `<div class="space-y-4 text-xs"><p>¿Eliminar definitivamente de Supabase a <strong>${mayusHtml(c.nombre)}</strong> (<span class="font-mono">${escapeHtml(c.cedula)}</span>)?</p><div class="flex justify-end gap-2"><button data-act="cerrar-modal" class="px-4 py-2 rounded-xl border border-slate-300 font-semibold">Salir sin cambios</button><button data-act="cli-borrar-ok" data-id="${c.id}" class="px-4 py-2 rounded-xl bg-rose-600 text-white font-extrabold">🗑️ Sí, eliminar</button></div></div>`, 'max-w-md');
 };
 ACC['cli-borrar-ok'] = el => conTarea('cli-del', async () => { await borrarClienteBD(el.dataset.id); cerrarModal(); toast('Asegurado eliminado.', 'info'); });
 FORMS.cliente = fd => conTarea('cliente', async () => {

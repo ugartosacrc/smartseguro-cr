@@ -27,7 +27,7 @@ function paramComisiones() {
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div><h2 class="text-sm font-extrabold text-slate-900">💰 Tarifario de Comisiones por Línea (${lineas.length} líneas)</h2><p class="text-xs text-slate-500">Los % en gris son la base del catálogo (aplican a todas las sociedades). Escribir un % lo cambia solo para esta sociedad; dejarlo vacío vuelve a la base. "Habilitada" oculta o muestra el producto en las listas de esta sociedad.</p></div>
       <div class="flex flex-wrap items-center gap-2">
-        <select data-in="comAseg" class="${SEL}">${asegs.map(a => `<option value="${a.id}" ${a.id === asegId ? 'selected' : ''}>${escapeHtml(a.nombre)}</option>`).join('')}</select>
+        <select data-in="comAseg" class="${SEL}">${asegs.map(a => `<option value="${a.id}" ${a.id === asegId ? 'selected' : ''}>${mayusHtml(a.nombre)}</option>`).join('')}</select>
         ${buscador('comQ', 'Filtrar ramo, línea o símbolo...')}
         <label class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold cursor-pointer"><input type="checkbox" data-act="com-solo-act" ${soloActivas ? 'checked' : ''}> Solo marcadas</label>
         <label class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-amber-50 border border-amber-300 text-xs font-bold cursor-pointer"><input type="checkbox" data-act="com-sin-simb" ${F('comSinSimb', '0') === '1' ? 'checked' : ''}> Sin símbolo (${S.cat.lineas.filter(l => (!asegId || l.aseguradora_id === asegId) && !simbolosDeLinea(l).size).length})</label>
@@ -46,7 +46,7 @@ function paramComisiones() {
           return `<tr class="hover:bg-slate-50 ${actLin ? '' : 'opacity-60'}">
             <td class="px-4 py-2"><input type="checkbox" data-act="tarifa-activa" data-id="${l.id}" ${actLin ? 'checked' : ''}></td>
             <td class="px-4 py-2 font-semibold text-slate-700">${escapeHtml(l.ramo)}</td>
-            <td class="px-4 py-2 font-bold text-slate-900">${escapeHtml(l.nombre)}</td>
+            <td class="px-4 py-2 font-bold text-slate-900">${mayusHtml(l.nombre)}</td>
             <td class="px-4 py-2">${esSuper() ? `<input data-act-change="lin-symb" data-id="${l.id}" value="${escapeHtml([...simbolosDeLinea(l)].join(', '))}" placeholder="AUT, AUC…" title="Varios símbolos separados por coma" class="w-40 px-2 py-1 rounded-lg border ${simbolosDeLinea(l).size ? 'border-slate-300' : 'border-amber-400 bg-amber-50'} font-mono uppercase text-xs">` : `<span class="font-mono">${escapeHtml([...simbolosDeLinea(l)].join(', ') || '—')}</span>`}</td>
             <td class="px-4 py-2">${pctIn('tarifa-em', te.emPropio, te.em, l.pct_emision_base)}</td>
             <td class="px-4 py-2">${pctIn('tarifa-ren', te.renPropio, te.ren, l.pct_renovacion_base)}</td>
@@ -140,7 +140,7 @@ function paramUsuarios() {
       ${thSort('usr', [{ k: 'nombre', l: 'Nombre / Correo' }, { k: 'rol', l: 'Rol / Licencia' }, { k: 'doble', l: 'Doble Función' }, { k: 'pct', l: '% Admin.' }, { k: 'estado', l: 'Estado' }, '>Acciones'])}
       <tbody class="divide-y divide-slate-100">
         ${lista.map(u => `<tr class="hover:bg-slate-50 ${u.activo ? '' : 'opacity-60 bg-slate-50'}">
-          <td class="px-4 py-2.5"><div class="font-bold text-slate-900">${escapeHtml(u.nombre)}</div><div class="text-[11px] text-slate-500">${u.sin_acceso ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">Sin acceso a la app</span>' : escapeHtml(u.correo)}${u.telefono ? ' • ' + escapeHtml(u.telefono) : ''}</div></td>
+          <td class="px-4 py-2.5"><div class="font-bold text-slate-900">${mayusHtml(u.nombre)}</div><div class="text-[11px] text-slate-500">${u.sin_acceso ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">Sin acceso a la app</span>' : escapeHtml(u.correo)}${u.telefono ? ' • ' + escapeHtml(u.telefono) : ''}</div></td>
           <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded bg-slate-100 font-bold">${u.rol === 'AGENTE' ? 'INTERMEDIARIO' : escapeHtml(u.rol)}</span>${u.licencia_sugese ? ' • <span class="font-mono">' + escapeHtml(u.licencia_sugese) + '</span>' : ''}${u.rol === 'ASISTENTE' && u.agente_id ? `<div class="text-[10px] text-slate-500">Asiste a: ${escapeHtml(ownerNombre(u.agente_id))}</div>` : ''}</td>
           <td class="px-4 py-2.5">${(u.rol === 'ADMIN' || u.rol === 'SUPERADMIN') ? `<label class="inline-flex items-center gap-1.5 font-bold text-cyan-900 cursor-pointer"><input type="checkbox" data-act="usr-es-agente" data-id="${u.id}" ${u.es_agente ? 'checked' : ''}><span>Cartera propia</span></label>` : (u.rol === 'AGENTE' ? '<span class="text-emerald-700 font-bold">Sí</span>' : '—')}</td>
           <td class="px-4 py-2.5"><input type="number" step="0.01" data-act-change="usr-admin-pct" data-id="${u.id}" value="${Number(u.pct_admin_cartera || 0)}" class="w-20 px-2 py-1 rounded-lg border border-slate-300 text-xs tabular-nums"></td>
@@ -170,7 +170,7 @@ function modalEditarUsuario(u, v = {}) {
     ? [['SUPERADMIN', 'SUPERADMIN'], ['ADMIN', 'ADMIN (Administrador Sociedad)'], ['AGENTE', 'INTERMEDIARIO (CS- / AS-)'], ['ASISTENTE', 'ASISTENTE']]
     : [['AGENTE', 'INTERMEDIARIO (CS- / AS-)'], ['ASISTENTE', 'ASISTENTE']];
   const agentesSoc = S.cat.perfiles.filter(p => p.activo && p.id !== u.id && (!u.sociedad_id || p.sociedad_id === u.sociedad_id) && (p.rol === 'AGENTE' || p.es_agente));
-  abrirModal(`Editar Usuario — ${u.nombre}`, `<form data-form="usr-editar" class="space-y-3">
+  abrirModal(`Editar Usuario — ${mayus(u.nombre)}`, `<form data-form="usr-editar" class="space-y-3">
     <input type="hidden" name="id" value="${u.id}">
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       ${campo('nombre', 'Nombre completo', { req: true, val: v.nombre !== undefined ? v.nombre : u.nombre })}
@@ -201,7 +201,7 @@ function modalEditarUsuario(u, v = {}) {
 ACC['usr-editar'] = el => modalEditarUsuario(S.cat.perfiles.find(p => p.id === el.dataset.id));
 ACC['usr-cambiar-correo'] = el => {
   const u = S.cat.perfiles.find(p => p.id === el.dataset.id); if (!u || !puedeCambiarCorreo(u)) throw new Error('No tienes permiso para cambiar este correo.');
-  abrirModal(`Cambiar correo de acceso — ${u.nombre}`, `<form data-form="usr-correo" class="space-y-3"><input type="hidden" name="id" value="${u.id}">
+  abrirModal(`Cambiar correo de acceso — ${mayus(u.nombre)}`, `<form data-form="usr-correo" class="space-y-3"><input type="hidden" name="id" value="${u.id}">
     <p class="text-xs text-slate-600">Correo actual: <strong>${escapeHtml(u.correo)}</strong>. El usuario iniciará sesión con el nuevo correo; después envíale el restablecimiento de contraseña.</p>
     ${campo('correo', 'Nuevo correo', { tipo: 'email', req: true })}${modalBtns('Cambiar correo')}</form>`, 'max-w-md');
 };
@@ -260,9 +260,9 @@ function modalCrearUsuario(pref = {}) {
   const socSel = pref.sociedad_id || S.sociedadId;
   const socObj = (S.cat.sociedades || []).find(z => z.id === socSel) || {};
   const padronSoc = intermediariosPadronSociedad(socSel);
-  const padronOpts = [['', '— Seleccionar del Padrón SUGESE vinculado —']].concat(padronSoc.map(x => [x.id, `${x.licencia} — ${x.nombre} (${x.cedula || 'Sin cédula'})`]));
+  const padronOpts = [['', '— Seleccionar del Padrón SUGESE vinculado —']].concat(padronSoc.map(x => [x.id, `${x.licencia} — ${mayus(x.nombre)} (${x.cedula || 'Sin cédula'})`]));
   abrirModal('Crear Nuevo Usuario', `<form data-form="usr-crear" class="space-y-3">
-    ${esSuper() ? selectCampo('sociedad_id', 'Sociedad', S.cat.sociedades.filter(s => s.activa).map(s => [s.id, s.nombre]), socSel, true, 'data-act-change="usr-rol-chg"') : `<input type="hidden" name="sociedad_id" value="${S.sociedadId}">`}
+    ${esSuper() ? selectCampo('sociedad_id', 'Sociedad', S.cat.sociedades.filter(s => s.activa).map(s => [s.id, mayus(s.nombre)]), socSel, true, 'data-act-change="usr-rol-chg"') : `<input type="hidden" name="sociedad_id" value="${S.sociedadId}">`}
     <div class="grid grid-cols-2 gap-3">
       <div><label class="block text-xs font-bold text-slate-700 mb-1">Rol *</label><select name="rol" data-act-change="usr-rol-chg" class="${INPUT}">${rolesOpts.map(([v, l]) => `<option value="${v}" ${v === rolSel ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       ${campo('pct_admin_cartera', '% Admin. Cartera', { tipo: 'number', val: pref.pct_admin_cartera ?? 20, extra: 'step="0.01"' })}
@@ -271,7 +271,7 @@ function modalCrearUsuario(pref = {}) {
     <div class="grid grid-cols-2 gap-3">${campo('nombre', 'Nombre completo', { req: true, val: pref.nombre || '' })}${campo('licencia', 'Licencia SUGESE (CS- / AS-)', { val: pref.licencia || '' })}</div>
     <div class="grid grid-cols-2 gap-3">${campo('correo', 'Correo electrónico', { tipo: 'email', req: true, val: pref.correo || '' })}${campo('clave', 'Contraseña (mín. 8 car.)', { tipo: 'password', req: true, val: pref.clave || '' })}</div>
     <div class="grid grid-cols-2 gap-3">${campo('cedula', 'Cédula', { val: pref.cedula || '' })}${campo('telefono', 'Teléfono', { val: pref.telefono || '' })}</div>
-    ${rolSel === 'ASISTENTE' ? selectCampo('agente_id', 'Intermediario asignado en esta sociedad', getOwners().map(o => [o.id, o.nombre]), pref.agente_id || '') : `<input type="hidden" name="agente_id" value="">`}
+    ${rolSel === 'ASISTENTE' ? selectCampo('agente_id', 'Intermediario asignado en esta sociedad', getOwners().map(o => [o.id, mayus(o.nombre)]), pref.agente_id || '') : `<input type="hidden" name="agente_id" value="">`}
     ${rolSel === 'ADMIN' ? `<label class="flex items-center gap-2 text-xs font-bold text-cyan-900"><input type="checkbox" name="es_agente" ${pref.es_agente ? 'checked' : ''}> Doble función: también opera cartera propia como Intermediario</label>` : ''}
     <label class="flex items-center gap-2 text-xs font-bold text-slate-700"><input type="checkbox" name="inactivo" ${pref.inactivo && pref.inactivo !== 'off' ? 'checked' : ''}> Crear inactivo (no puede ingresar hasta activarlo en Usuarios)</label>
     ${modalBtns('Crear usuario')}</form>`, 'max-w-xl');
@@ -302,7 +302,7 @@ function superCuentas() {
   return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div><h2 class="text-sm font-extrabold text-slate-900">🏦 Aseguradoras, Identidad Visual y Medios de Pago</h2><p class="text-xs text-slate-500">Nombre corto complementario, logo opcional, colores de cartera y cuentas bancarias.</p></div>
-      <div class="flex flex-wrap gap-2"><select data-in="mpAseg" class="${SEL}">${asegs.map(a => `<option value="${a.id}" ${a.id === sel.id ? 'selected' : ''}>${escapeHtml(asegVisual(a).corto)} — ${escapeHtml(a.nombre)}</option>`).join('')}</select>${esSuper() ? `<button data-act="mp-sync-base" class="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold">☁️ Guardar cuentas base</button><button data-act="aseg-nueva" class="px-3.5 py-2 rounded-xl bg-cyan-800 text-white text-xs font-extrabold">+ Agregar aseguradora</button>` : ''}</div>
+      <div class="flex flex-wrap gap-2"><select data-in="mpAseg" class="${SEL}">${asegs.map(a => `<option value="${a.id}" ${a.id === sel.id ? 'selected' : ''}>${escapeHtml(asegVisual(a).corto)} — ${mayusHtml(a.nombre)}</option>`).join('')}</select>${esSuper() ? `<button data-act="mp-sync-base" class="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold">☁️ Guardar cuentas base</button><button data-act="aseg-nueva" class="px-3.5 py-2 rounded-xl bg-cyan-800 text-white text-xs font-extrabold">+ Agregar aseguradora</button>` : ''}</div>
     </div>
     <div class="p-4 rounded-2xl border border-slate-200 space-y-3 text-xs" style="${av.rowStyle}">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -377,7 +377,7 @@ function paramSociedades() {
   return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2"><h2 class="text-sm font-extrabold">🏛️ Sociedades SUGESE (SC- y SA-)</h2>${buscador('socQ', 'Filtrar sociedad o código...')}</div>
     <div class="overflow-x-auto tabla-scroll"><table class="w-full text-left text-xs">${th('Código SUGESE', 'Tipo', 'Nombre', 'Cédula Jurídica', 'Activa')}<tbody class="divide-y">
-      ${pg.filas.map(s => `<tr><td class="px-4 py-2 font-mono font-bold">${escapeHtml(s.codigo_sugese)}</td><td class="px-4 py-2">${s.tipo}</td><td class="px-4 py-2 font-bold">${escapeHtml(s.nombre)}</td><td class="px-4 py-2 font-mono">${escapeHtml(s.cedula_juridica || '—')}</td><td class="px-4 py-2"><input type="checkbox" data-act="soc-activa" data-id="${s.id}" ${s.activa ? 'checked' : ''}></td></tr>`).join('')}
+      ${pg.filas.map(s => `<tr><td class="px-4 py-2 font-mono font-bold">${escapeHtml(s.codigo_sugese)}</td><td class="px-4 py-2">${s.tipo}</td><td class="px-4 py-2 font-bold">${mayusHtml(s.nombre)}</td><td class="px-4 py-2 font-mono">${escapeHtml(s.cedula_juridica || '—')}</td><td class="px-4 py-2"><input type="checkbox" data-act="soc-activa" data-id="${s.id}" ${s.activa ? 'checked' : ''}></td></tr>`).join('')}
     </tbody></table></div>${pg.nav}
   </div>`;
 }
@@ -428,10 +428,10 @@ function paramPadron() {
   return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-extrabold">🧑‍💼 Padrón de Intermediarios (CS- y AS-) — ${lista.length}</h2><p class="text-xs text-slate-500">${esSuper() ? 'Solo el Superadministrador activa, desactiva y traslada intermediarios entre sociedades.' : 'Ves los intermediarios de tu sociedad. Para agregar uno, busca entre los activos que aún no tienen sociedad.'}</p></div>
       <div class="flex flex-wrap gap-2">${buscador('padQ', 'Filtrar licencia, nombre o sociedad...')}
-        <select data-in="padAlc" class="${SEL}"><option value="SOCIEDAD" ${alcance === 'SOCIEDAD' ? 'selected' : ''}>De ${escapeHtml(soc ? soc.nombre : 'la sociedad activa')}</option><option value="VINCULAR" ${alcance === 'VINCULAR' ? 'selected' : ''}>Activos sin sociedad (para vincular)</option>${esSuper() ? `<option value="TODOS" ${alcance === 'TODOS' ? 'selected' : ''}>Todo el padrón</option><option value="INDEPENDIENTES" ${alcance === 'INDEPENDIENTES' ? 'selected' : ''}>Agentes independientes (sin agencia)</option><optgroup label="Otra correduría o agencia">${(S.cat.sociedades || []).filter(z => z.tipo === 'SC' || z.tipo === 'SA').slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(z => `<option value="SOC:${z.id}" ${alcance === 'SOC:' + z.id ? 'selected' : ''}>${escapeHtml(z.codigo_sugese || '')} · ${escapeHtml(z.nombre)}</option>`).join('')}</optgroup>` : ''}</select>
+        <select data-in="padAlc" class="${SEL}"><option value="SOCIEDAD" ${alcance === 'SOCIEDAD' ? 'selected' : ''}>De ${escapeHtml(soc ? soc.nombre : 'la sociedad activa')}</option><option value="VINCULAR" ${alcance === 'VINCULAR' ? 'selected' : ''}>Activos sin sociedad (para vincular)</option>${esSuper() ? `<option value="TODOS" ${alcance === 'TODOS' ? 'selected' : ''}>Todo el padrón</option><option value="INDEPENDIENTES" ${alcance === 'INDEPENDIENTES' ? 'selected' : ''}>Agentes independientes (sin agencia)</option><optgroup label="Otra correduría o agencia">${(S.cat.sociedades || []).filter(z => z.tipo === 'SC' || z.tipo === 'SA').slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(z => `<option value="SOC:${z.id}" ${alcance === 'SOC:' + z.id ? 'selected' : ''}>${escapeHtml(z.codigo_sugese || '')} · ${mayusHtml(z.nombre)}</option>`).join('')}</optgroup>` : ''}</select>
         <select data-in="padTipo" class="${SEL}"><option value="TODOS">Todos</option><option value="CS" ${tipoF === 'CS' ? 'selected' : ''}>Corredores (CS-)</option><option value="AS" ${tipoF === 'AS' ? 'selected' : ''}>Agentes (AS-)</option></select></div></div>
     <div class="overflow-x-auto tabla-scroll"><table class="w-full text-left text-xs">${thSort('pad', [{ k: 'act', l: 'Activo' }, { k: 'lic', l: 'Licencia' }, { k: 'tipo', l: 'Tipo' }, { k: 'nombre', l: 'Nombre' }, { k: 'ced', l: 'Cédula' }, { k: 'soc', l: 'Sociedad / Agencia' }, { k: 'aseg', l: 'Aseguradora' }, '>Acción'])}<tbody class="divide-y">
-      ${pg.filas.length ? pg.filas.map(x => `<tr class="${x.activo ? '' : 'opacity-60'}"><td class="px-4 py-2">${esSuper() ? `<input type="checkbox" data-act="pad-activo" data-id="${x.id}" ${x.activo ? 'checked' : ''}>` : (x.activo ? 'Sí' : 'No')}</td><td class="px-4 py-2 font-mono font-bold">${escapeHtml(x.licencia)}</td><td class="px-4 py-2">${escapeHtml(x.tipo)}</td><td class="px-4 py-2 font-bold">${escapeHtml(x.nombre)}</td><td class="px-4 py-2 font-mono">${escapeHtml(x.cedula || '—')}</td><td class="px-4 py-2">${escapeHtml(sociedadDeInter(x) || '—')}</td><td class="px-4 py-2">${escapeHtml(asegNombre(x.aseguradora_id))}</td><td class="px-4 py-2 text-right">${accion(x)}</td></tr>`).join('') : '<tr><td colspan="8" class="px-4 py-8 text-center text-slate-400">Sin intermediarios en este filtro.</td></tr>'}
+      ${pg.filas.length ? pg.filas.map(x => `<tr class="${x.activo ? '' : 'opacity-60'}"><td class="px-4 py-2">${esSuper() ? `<input type="checkbox" data-act="pad-activo" data-id="${x.id}" ${x.activo ? 'checked' : ''}>` : (x.activo ? 'Sí' : 'No')}</td><td class="px-4 py-2 font-mono font-bold">${escapeHtml(x.licencia)}</td><td class="px-4 py-2">${escapeHtml(x.tipo)}</td><td class="px-4 py-2 font-bold">${mayusHtml(x.nombre)}</td><td class="px-4 py-2 font-mono">${escapeHtml(x.cedula || '—')}</td><td class="px-4 py-2">${escapeHtml(sociedadDeInter(x) || '—')}</td><td class="px-4 py-2">${escapeHtml(asegNombre(x.aseguradora_id))}</td><td class="px-4 py-2 text-right">${accion(x)}</td></tr>`).join('') : '<tr><td colspan="8" class="px-4 py-8 text-center text-slate-400">Sin intermediarios en este filtro.</td></tr>'}
     </tbody></table></div>${pg.nav}
   </div>`;
 }
@@ -456,7 +456,7 @@ async function llamarIntermediarios(cuerpo) {
 async function crearIntermediarioSinAcceso(sugeseId, socId) {
   const r = await llamarIntermediarios({ accion: 'activar', sugese_id: sugeseId, sociedad_id: socId });
   S.cat.perfiles = (await fetchAll('perfiles_operativos')); rebuildIndexes(); render();
-  toast(`${r.nombre} quedó como intermediario SIN ACCESO: ya puedes asignarle carteras.`);
+  toast(`${mayus(r.nombre)} quedó como intermediario SIN ACCESO: ya puedes asignarle carteras.`);
 }
 function faltantesPadron() {
   const soc = S.sociedad; if (!soc || !soc.activa) return [];
@@ -474,7 +474,7 @@ ACC['usr-crear-faltantes'] = () => conTarea('pad-sin', async () => {
 });
 ACC['usr-habilitar'] = el => {
   const u = S.cat.perfiles.find(p => p.id === el.dataset.id); if (!u) return;
-  abrirModal(`Habilitar acceso — ${u.nombre}`, `<form data-form="usr-habilitar" class="space-y-3"><input type="hidden" name="id" value="${u.id}">
+  abrirModal(`Habilitar acceso — ${mayus(u.nombre)}`, `<form data-form="usr-habilitar" class="space-y-3"><input type="hidden" name="id" value="${u.id}">
     <p class="text-xs text-slate-600">Conserva su cartera y su historial. Se le asigna un correo real y una contraseña inicial; después puede cambiarla con «Olvidé mi contraseña».</p>
     ${campo('correo', 'Correo de acceso', { tipo: 'email', req: true })}${campo('clave', 'Contraseña inicial (mín. 8 car.)', { tipo: 'password', req: true })}${modalBtns('Habilitar acceso')}</form>`, 'max-w-md');
 };
@@ -511,10 +511,10 @@ function paramUbicaciones() {
   const prov = F('geoProv', '1'), cant = F('geoCant', '');
   const cantones = (S.cat.cantones || []).filter(x => String(x.provincia_codigo) === String(prov)).sort((a, b) => a.codigo - b.codigo);
   const distritos = (S.cat.distritos || []).filter(x => String(x.canton_codigo) === String(cant)).sort((a, b) => a.codigo - b.codigo);
-  const fila = (tipo, x) => `<tr><td class="px-3 py-1.5 font-mono">${x.codigo}</td><td class="px-3 py-1.5"><input data-act-change="geo-renombrar" data-t="${tipo}" data-id="${x.codigo}" value="${escapeHtml(x.nombre)}" class="w-full px-2 py-1 rounded-lg border border-slate-300 text-xs"></td><td class="px-3 py-1.5 text-right whitespace-nowrap">${tipo === 'CANTON' ? `<button data-act="geo-ver" data-id="${x.codigo}" class="px-2 py-1 rounded-lg ${String(x.codigo) === String(cant) ? 'bg-cyan-700 text-white' : 'bg-slate-100 border border-slate-300'} text-[11px] font-bold">Distritos ›</button> ` : ''}<button data-act="geo-quitar" data-t="${tipo}" data-id="${x.codigo}" class="px-2 py-1 rounded-lg bg-rose-100 text-rose-800 text-[11px] font-bold">Quitar</button></td></tr>`;
+  const fila = (tipo, x) => `<tr><td class="px-3 py-1.5 font-mono">${x.codigo}</td><td class="px-3 py-1.5"><input data-act-change="geo-renombrar" data-t="${tipo}" data-id="${x.codigo}" value="${mayusHtml(x.nombre)}" class="w-full px-2 py-1 rounded-lg border border-slate-300 text-xs"></td><td class="px-3 py-1.5 text-right whitespace-nowrap">${tipo === 'CANTON' ? `<button data-act="geo-ver" data-id="${x.codigo}" class="px-2 py-1 rounded-lg ${String(x.codigo) === String(cant) ? 'bg-cyan-700 text-white' : 'bg-slate-100 border border-slate-300'} text-[11px] font-bold">Distritos ›</button> ` : ''}<button data-act="geo-quitar" data-t="${tipo}" data-id="${x.codigo}" class="px-2 py-1 rounded-lg bg-rose-100 text-rose-800 text-[11px] font-bold">Quitar</button></td></tr>`;
   return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3 text-xs">
     <div><h2 class="text-sm font-extrabold">🗺️ Provincias, Cantones y Distritos de Costa Rica</h2><p class="text-slate-500">Catálogo fijo, cargado una sola vez. Solo para ajustes puntuales: agregar, quitar o renombrar. Los cambios de nombre se guardan al salir del campo.</p></div>
-    <div class="flex flex-wrap gap-2 items-center"><span class="font-bold">Provincia:</span><select data-act-change="geo-prov" class="${SEL}">${(S.cat.provincias || []).map(x => `<option value="${x.codigo}" ${String(x.codigo) === String(prov) ? 'selected' : ''}>${x.codigo} · ${escapeHtml(x.nombre)}</option>`).join('')}</select></div>
+    <div class="flex flex-wrap gap-2 items-center"><span class="font-bold">Provincia:</span><select data-act-change="geo-prov" class="${SEL}">${(S.cat.provincias || []).map(x => `<option value="${x.codigo}" ${String(x.codigo) === String(prov) ? 'selected' : ''}>${x.codigo} · ${mayusHtml(x.nombre)}</option>`).join('')}</select></div>
     <div class="grid lg:grid-cols-2 gap-4">
       <div class="border border-slate-200 rounded-xl"><div class="px-3 py-2 flex justify-between items-center bg-slate-50 rounded-t-xl"><strong>Cantones (${cantones.length})</strong><button data-act="geo-nuevo" data-t="CANTON" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-bold">+ Cantón</button></div>
         <div class="tabla-scroll"><table class="w-full text-left">${th('Código', 'Nombre', '>Acción')}<tbody class="divide-y">${cantones.map(x => fila('CANTON', x)).join('')}</tbody></table></div></div>
@@ -546,7 +546,7 @@ ACC['geo-quitar'] = el => conTarea('geo', async () => {
   const t = el.dataset.t, cod = Number(el.dataset.id);
   const { data: n, error } = await sb.rpc('asegurados_en_ubicacion', { p_tipo: t, p_codigo: cod }); if (error) throw new Error(errMsg(error));
   const x = S.cat[geoTabla(t)].find(z => z.codigo === cod) || {};
-  abrirModal(`Quitar ${t === 'CANTON' ? 'cantón' : 'distrito'}`, `<div class="space-y-3 text-xs"><p>¿Quitar <strong>${escapeHtml(x.nombre || '')}</strong> (${cod})${t === 'CANTON' ? ' con todos sus distritos' : ''}?</p>
+  abrirModal(`Quitar ${t === 'CANTON' ? 'cantón' : 'distrito'}`, `<div class="space-y-3 text-xs"><p>¿Quitar <strong>${mayusHtml(x.nombre || '')}</strong> (${cod})${t === 'CANTON' ? ' con todos sus distritos' : ''}?</p>
     ${n ? `<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-bold">⚠️ ${n} asegurado(s) tienen esta ubicación. Quedarán sin distrito y marcados para corregir la dirección.</div>` : '<p class="text-slate-500">Ningún asegurado usa esta ubicación.</p>'}
     <div class="flex justify-end gap-2"><button data-act="cerrar-modal" class="px-4 py-2 rounded-xl border border-slate-300 font-semibold">Salir sin cambios</button><button data-act="geo-quitar-ok" data-t="${t}" data-id="${cod}" class="px-4 py-2 rounded-xl bg-rose-600 text-white font-extrabold">Sí, quitar</button></div></div>`, 'max-w-md');
 });
@@ -619,7 +619,7 @@ ACC['bd-backup'] = () => {
 };
 ACC['bd-limpiar'] = () => {
   if (!S.sociedadId) throw new Error('Selecciona primero una sociedad.');
-  abrirModal('Confirmar Limpieza Atómica', `<form data-form="bd-limpiar-ok" class="space-y-3 text-xs"><p>Se borrarán todos los <strong>pagos, pólizas y asegurados</strong> de <strong>${escapeHtml(S.sociedad.nombre)}</strong>. Escribe <strong>BORRAR</strong>:</p>${campo('confirm', 'Escribe BORRAR', { req: true })}${modalBtns('Ejecutar limpieza')}</form>`, 'max-w-md');
+  abrirModal('Confirmar Limpieza Atómica', `<form data-form="bd-limpiar-ok" class="space-y-3 text-xs"><p>Se borrarán todos los <strong>pagos, pólizas y asegurados</strong> de <strong>${mayusHtml(S.sociedad.nombre)}</strong>. Escribe <strong>BORRAR</strong>:</p>${campo('confirm', 'Escribe BORRAR', { req: true })}${modalBtns('Ejecutar limpieza')}</form>`, 'max-w-md');
 };
 FORMS['bd-limpiar-ok'] = fd => conTarea('bd-clean', async () => {
   if (String(fd.get('confirm')).trim().toUpperCase() !== 'BORRAR') throw new Error('Debes escribir BORRAR exactamente.');

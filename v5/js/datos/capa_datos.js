@@ -103,7 +103,7 @@ function sociedadesDisponiblesUsuario() {
 }
 
 const OWNER_TODOS = '*';
-const ownerOptsElegir = () => [['', '— Elija el intermediario —'], ...getOwners().map(o => [o.id, o.nombre])];
+const ownerOptsElegir = () => [['', '— Elija el intermediario —'], ...getOwners().map(o => [o.id, mayus(o.nombre)])];
 function sincronizarIntermediarioActivo() {
   if (!S.perfil) { S.activoOwnerId = null; return; }
   if (S.perfil.rol === 'AGENTE') { S.activoOwnerId = S.perfil.id; return; }

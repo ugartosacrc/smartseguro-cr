@@ -42,7 +42,7 @@ VISTAS.traspasos = () => {
 ACC['traspaso-nuevo'] = () => {
   const perfs = S.cat.perfiles.filter(p => (p.activo || p.sin_acceso) && (p.rol === 'AGENTE' || p.es_agente));
   const socNom = id => (S.cat.sociedades.find(s => s.id === id) || {}).nombre || 'Sin sociedad';
-  const opts = perfs.map(p => [p.id, `${p.nombre} — [${socNom(p.sociedad_id)}]`]);
+  const opts = perfs.map(p => [p.id, `${mayus(p.nombre)} — [${mayus(socNom(p.sociedad_id))}]`]);
   abrirModal('Iniciar Traspaso de Cartera entre Sociedades', `<form data-form="traspaso-nuevo" class="space-y-3">
     <p class="text-xs text-slate-600">Se copiarán los asegurados y pólizas vigentes hacia el perfil destino en estado <strong>En Traspaso</strong>, suspendiendo temporalmente la comisión hasta el oficio de confirmación.</p>
     ${selectCampo('origen_id', 'Perfil Intermediario Origen (Sociedad anterior)', opts, opts[0]?.[0] || '')}

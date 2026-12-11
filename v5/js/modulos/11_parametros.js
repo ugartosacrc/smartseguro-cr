@@ -57,7 +57,7 @@ function paramModoPrueba() {
   return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4 text-xs">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 class="text-sm font-extrabold text-slate-900">🧪 Modo de Prueba por Sesión (${escapeHtml(S.perfil.nombre)})</h2>
+        <h2 class="text-sm font-extrabold text-slate-900">🧪 Modo de Prueba por Sesión (${mayusHtml(S.perfil.nombre)})</h2>
         <p class="text-xs text-slate-500">Por defecto toma el teléfono y correo del usuario activo. Los contactos reales de clientes en Supabase nunca se modifican.</p>
       </div>
       <label class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border font-extrabold cursor-pointer ${st.activo ? 'bg-amber-100 border-amber-300 text-amber-950' : 'bg-slate-50 border-slate-200 text-slate-700'}">

@@ -1,4 +1,4 @@
-const APP_VERSION = 'v5.0.0-a8';
+const APP_VERSION = 'v5.0.0-a9';
 const ESLOGAN_OFICIAL = 'Una administración inteligente y eficiente de la cartera de seguros para el Intermediario';
 const TZ_CR = 'America/Costa_Rica';
 const DEMO_PHONE8 = '88484955';
@@ -104,6 +104,8 @@ function fmtMonto(v, moneda) {
 }
 function normalizeTextKey(v) { return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(); }
 function escapeHtml(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function mayus(v) { return String(v ?? '').toLocaleUpperCase('es-CR'); }
+function mayusHtml(v) { return escapeHtml(String(v ?? '').toLocaleUpperCase('es-CR')); } // a9: los datos se guardan como vienen y se MUESTRAN en mayúscula
 function uid() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });

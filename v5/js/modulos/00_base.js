@@ -55,8 +55,8 @@ function selAgente() {
   return `<select data-in="agente" class="${SEL}">
     <option value="TODOS">Toda la sociedad (${owners.length} intermediario(s))</option>
     <option value="SIN" ${F('agente') === 'SIN' ? 'selected' : ''}>Sin asignar (${S.polizas.filter(p => !p.owner_id).length} pólizas)</option>
-    ${S.perfil && S.perfil.es_agente ? `<option value="${S.perfil.id}" ${F('agente') === S.perfil.id ? 'selected' : ''}>⭐ Mi cartera propia (${escapeHtml(S.perfil.nombre)})</option>` : ''}
-    ${owners.filter(a => a.id !== S.perfil.id).map(a => `<option value="${a.id}" ${F('agente') === a.id ? 'selected' : ''}>${escapeHtml(a.nombre)}</option>`).join('')}
+    ${S.perfil && S.perfil.es_agente ? `<option value="${S.perfil.id}" ${F('agente') === S.perfil.id ? 'selected' : ''}>⭐ Mi cartera propia (${mayusHtml(S.perfil.nombre)})</option>` : ''}
+    ${owners.filter(a => a.id !== S.perfil.id).map(a => `<option value="${a.id}" ${F('agente') === a.id ? 'selected' : ''}>${mayusHtml(a.nombre)}</option>`).join('')}
   </select>`;
 }
 function tarifaDe(pol) { return S.cat.sociedadLineas.find(x => x.linea_id === pol.linea_id) || null; }
@@ -225,7 +225,7 @@ function render() {
   const ownersSoc = getOwners();
   sincronizarIntermediarioActivo();
 
-  const demoBanner = isDemoActive() ? `<div class="bg-amber-400 text-slate-950 text-[11px] font-black px-4 py-1 text-center">🧪 MODO DE PRUEBA ACTIVO (${escapeHtml(S.perfil.nombre)}) • Teléfono prueba: ${escapeHtml(stTest.telefono || DEMO_PHONE8)} • Correo prueba: ${escapeHtml(stTest.correo || S.perfil.correo || '')} (Contactos reales en BD intactos)</div>` : '';
+  const demoBanner = isDemoActive() ? `<div class="bg-amber-400 text-slate-950 text-[11px] font-black px-4 py-1 text-center">🧪 MODO DE PRUEBA ACTIVO (${mayusHtml(S.perfil.nombre)}) • Teléfono prueba: ${escapeHtml(stTest.telefono || DEMO_PHONE8)} • Correo prueba: ${escapeHtml(stTest.correo || S.perfil.correo || '')} (Contactos reales en BD intactos)</div>` : '';
 
   let cuerpo = '';
   if (S.cargando) cuerpo = '<div class="p-10 text-center text-slate-500 text-sm">Cargando datos…</div>';
@@ -241,18 +241,18 @@ function render() {
         <div class="flex items-center gap-1.5 flex-wrap">
           <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-cyan-100 border border-white/25">${soc ? (soc.tipo === 'SA' ? 'Sociedad Agencia (SA-)' : soc.tipo === 'AD' ? 'Agente Directo (AD)' : 'Sociedad Correduría (SC-)') : 'Sin sociedad'}</span>
           <span class="font-mono text-[10px] text-cyan-200 font-bold">${escapeHtml(soc ? soc.codigo_sugese || '' : '')}</span>
-          ${activas.length > 1 ? `<select data-act-change="cambiar-sociedad" class="bg-slate-950/70 text-white text-[11px] font-bold rounded-lg px-2 py-0.5 border border-white/25 max-w-[180px]" title="Cambiar de sociedad"><option value="${S.sociedadId || ''}">⇄ Cambiar sociedad</option>${activas.filter(x => x.id !== S.sociedadId).map(x => `<option value="${x.id}">${escapeHtml(x.nombre)}</option>`).join('')}</select>` : ''}
+          ${activas.length > 1 ? `<select data-act-change="cambiar-sociedad" class="bg-slate-950/70 text-white text-[11px] font-bold rounded-lg px-2 py-0.5 border border-white/25 max-w-[180px]" title="Cambiar de sociedad"><option value="${S.sociedadId || ''}">⇄ Cambiar sociedad</option>${activas.filter(x => x.id !== S.sociedadId).map(x => `<option value="${x.id}">${mayusHtml(x.nombre)}</option>`).join('')}</select>` : ''}
         </div>
         <div class="w-full text-sm font-extrabold leading-snug text-white max-w-[640px]" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden" title="${escapeHtml(soc ? soc.nombre : '')}">${escapeHtml(soc ? soc.nombre : '— sin sociedades activas —')}</div>
         ${S.sociedadId ? `<div class="flex items-center gap-1.5 w-fit bg-slate-950/55 px-2 py-0.5 rounded-lg border border-cyan-400/40" title="Intermediario que recibe los movimientos nuevos">
           <span class="text-[10px] font-extrabold text-cyan-300 whitespace-nowrap">🎯 Intermediario activo:</span>
           ${esAdmin()
-            ? (ownersSoc.length ? `<select data-act-change="cambiar-owner-activo" class="bg-transparent text-white text-[11px] font-extrabold focus:outline-none max-w-[260px]"><option value="${OWNER_TODOS}" class="text-slate-900" ${S.activoOwnerId === OWNER_TODOS ? 'selected' : ''}>👥 Toda la sociedad</option>${ownersSoc.map(o => `<option value="${o.id}" class="text-slate-900" ${o.id === S.activoOwnerId ? 'selected' : ''}>${o.id === S.perfil.id ? '⭐ ' : ''}${escapeHtml(o.nombre)}</option>`).join('')}</select>` : `<span class="text-[10px] text-amber-300 font-bold">Sin intermediarios en la sociedad</span>`)
+            ? (ownersSoc.length ? `<select data-act-change="cambiar-owner-activo" class="bg-transparent text-white text-[11px] font-extrabold focus:outline-none max-w-[260px]"><option value="${OWNER_TODOS}" class="text-slate-900" ${S.activoOwnerId === OWNER_TODOS ? 'selected' : ''}>👥 Toda la sociedad</option>${ownersSoc.map(o => `<option value="${o.id}" class="text-slate-900" ${o.id === S.activoOwnerId ? 'selected' : ''}>${o.id === S.perfil.id ? '⭐ ' : ''}${mayusHtml(o.nombre)}</option>`).join('')}</select>` : `<span class="text-[10px] text-amber-300 font-bold">Sin intermediarios en la sociedad</span>`)
             : `<span class="text-[11px] font-extrabold text-white">${escapeHtml(rol() === 'AGENTE' ? S.perfil.nombre + ' (mi cartera)' : ownerNombre(S.perfil.agente_id))}</span>`}
         </div>` : ''}
       </div>
       <div class="flex items-start justify-end xl:mr-40">
-        <button data-act="salir" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow" title="Cerrar sesión de ${escapeHtml(S.perfil.nombre)}">Salir</button>
+        <button data-act="salir" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow" title="Cerrar sesión de ${mayusHtml(S.perfil.nombre)}">Salir</button>
       </div>
     </div>
     <div class="hidden xl:block absolute right-4 bottom-1 z-10 text-[10px] font-bold text-amber-100/90 drop-shadow pointer-events-none">${escapeHtml(thCR.badge)}</div>
@@ -270,7 +270,7 @@ function render() {
   </div>
   <footer class="sticky bottom-0 z-30 bg-slate-950 text-slate-400 border-t border-slate-800 px-4 py-1.5 text-[11px]">
     <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-      <span>Usuario: <strong class="text-white">${escapeHtml(S.perfil.nombre)}</strong> • Rol: <strong class="text-cyan-300">${rol() === 'AGENTE' ? 'INTERMEDIARIO' : rol()}</strong> • <span id="cr-live-clock" class="tabular-nums text-slate-300">${fmtFecha(getTodayISO())} ${getCostaRicaTime24()}</span></span>
+      <span>Usuario: <strong class="text-white">${mayusHtml(S.perfil.nombre)}</strong> • Rol: <strong class="text-cyan-300">${rol() === 'AGENTE' ? 'INTERMEDIARIO' : rol()}</strong> • <span id="cr-live-clock" class="tabular-nums text-slate-300">${fmtFecha(getTodayISO())} ${getCostaRicaTime24()}</span></span>
       <span class="flex items-center gap-2"><span class="text-cyan-200 font-bold">BCCR ${tc.fecha ? fmtFecha(tc.fecha) : 'sin datos'}</span><span class="tabular-nums text-white">Compra ₡${tc.compra.toFixed(2)} | <span class="text-cyan-300">Venta ₡${tc.venta.toFixed(2)}</span></span>${esAdmin() ? `<button data-act="sync-tc" class="px-1.5 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-extrabold" title="Sincronizar BCCR ahora">${ocupado('tc') ? '…' : '🔄'}</button>` : ''}</span>
       <span id="ss-progreso" class="flex items-center gap-2 text-cyan-200 font-bold"></span>
       <span>SmartSeguro CR • Versión <strong class="text-emerald-400">${APP_VERSION}</strong></span>
