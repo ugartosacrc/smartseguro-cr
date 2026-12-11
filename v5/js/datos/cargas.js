@@ -7,7 +7,7 @@
 const RESULTADO_CARGA_ETQ = {
   CONFIRMADO: 'Recibo confirmado al cobro', DIFERENCIA_MONTO: 'Confirmado, monto distinto (revisar)',
   YA_PAGADO: 'El recibo ya estaba pagado', YA_CARGADA: 'Línea ya cargada antes (omitida)',
-  CREADO: 'Recibo nuevo creado (provisional)', FECHA_AJUSTADA: 'Confirmado con la fecha del INS (la del sistema se ajustó)', FECHA_DISTINTA: 'La fecha no coincide con ningún recibo (revisar)',
+  CREADO: 'Recibo nuevo creado (provisional)', FECHA_AJUSTADA: 'Confirmado con la fecha del INS (la del sistema se ajustó)', MONTO_ACTUALIZADO: 'Confirmado con el monto del INS (distinto del esperado)', FECHA_DISTINTA: 'La fecha no coincide con ningún recibo (revisar)',
   SIN_POLIZA: 'Póliza no registrada en la cartera'
 };
 async function huellaArchivo(file) {
@@ -46,7 +46,7 @@ async function confirmarRecibosVencimientos(archivos, filas) {
   return total;
 }
 function modalResultadoCarga(t) {
-  const orden = ['CONFIRMADO', 'FECHA_AJUSTADA', 'DIFERENCIA_MONTO', 'CREADO', 'YA_PAGADO', 'FECHA_DISTINTA', 'YA_CARGADA', 'SIN_POLIZA'];
+  const orden = ['CONFIRMADO', 'FECHA_AJUSTADA', 'MONTO_ACTUALIZADO', 'DIFERENCIA_MONTO', 'CREADO', 'YA_PAGADO', 'FECHA_DISTINTA', 'YA_CARGADA', 'SIN_POLIZA'];
   const filasConteo = orden.filter(k => t.conteo[k]).map(k => `<tr><td class="py-1">${RESULTADO_CARGA_ETQ[k]}</td><td class="text-right font-bold tabular-nums">${t.conteo[k]}</td></tr>`).join('');
   const rev = t.revisar.filter(x => x.resultado !== 'SIN_POLIZA');
   abrirModal('Resultado de la carga', `<div class="space-y-3 text-xs">
