@@ -146,6 +146,7 @@ ACC['com-reclamo-xlsx'] = () => {
   wb.SheetNames.unshift(wb.SheetNames.pop());
   const nombre = `Reclamo_comisiones_${(S.sociedad && S.sociedad.codigo_sugese) || 'sociedad'}_${getTodayISO()}.xlsx`;
   XLSX.writeFile(wb, nombre); toast(`Reporte de reclamo exportado: ${nombre}`);
+  logActividad('EXPORTACION', `Exportó ${nombre}`);
 };
 ACC['pago-revertir'] = el => {
   const p = S.pagos.find(x => x.id === el.dataset.id); if (!p) return;

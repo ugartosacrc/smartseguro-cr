@@ -173,6 +173,7 @@ ACC['rep-excel'] = () => {
   XLSX.utils.book_append_sheet(wb, ws, 'Reporte');
   const fname = `SmartSeguroCR_${titulo.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 40)}_${getTodayISO()}.xlsx`;
   XLSX.writeFile(wb, fname); toast(`Excel exportado: ${fname}`);
+  logActividad('EXPORTACION', `Exportó el reporte ${fname} (${rows.length} filas)`);
 };
 ACC['rep-print'] = () => {
   const box = document.getElementById('reporte-printable'); if (!box) return;

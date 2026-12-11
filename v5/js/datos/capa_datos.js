@@ -61,7 +61,9 @@ async function insertChunks(tabla, filas, size = 500) {
 async function iniciarSesion(correo, clave) {
   const { data, error } = await sb.auth.signInWithPassword({ email: String(correo).trim(), password: clave });
   if (error) throw new Error(/invalid login credentials/i.test(error.message) ? 'Correo o contraseña incorrectos.' : 'No se pudo ingresar: ' + error.message);
-  return cargarPerfil(data.user.id);
+  const perfil = await cargarPerfil(data.user.id);
+  logActividad('ACCESO', 'Inició sesión');
+  return perfil;
 }
 async function cargarPerfil(userId) {
   const rows = await q(sb.from('perfiles').select('*').eq('id', userId));
@@ -71,7 +73,16 @@ async function cargarPerfil(userId) {
   }
   if (!rows[0].activo) {
     await cerrarSesion();
-    throw new Error('Tu usuario está desactivado. Se cerró la sesión.');
+    throw new Error('Acceso bloqueado por el administrador.');
+  }
+  if (rows[0].rol !== 'SUPERADMIN') {
+    // Sociedad inactiva: solo el SUPERADMIN conserva el acceso (los datos no se tocan; al reactivarla todo vuelve).
+    let soc = [];
+    try { soc = await q(sb.from('sociedades').select('activa').eq('id', rows[0].sociedad_id)); } catch (_) {}
+    if (!soc.length || !soc[0].activa) {
+      await cerrarSesion();
+      throw new Error('Acceso bloqueado por el administrador.');
+    }
   }
   S.perfil = rows[0];
   setSessionTest({

@@ -133,18 +133,18 @@ function paramUsuarios() {
   return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div><h2 class="text-sm font-extrabold text-slate-900">👥 Usuarios, Intermediarios SUGESE, Doble Función y % Administración</h2><p class="text-xs text-slate-500">Edita perfiles, licencia, teléfono, correo, agente asignado o % administración, o crea nuevos usuarios.</p></div>
-      <div class="flex flex-wrap items-center gap-2">${buscador('usrQ', 'Buscar nombre, correo o rol...')}<select data-in="usrEst" class="${SEL}"><option value="TODOS">Todos</option><option value="ACTIVOS" ${usrEst === 'ACTIVOS' ? 'selected' : ''}>Activos</option><option value="INACTIVOS" ${usrEst === 'INACTIVOS' ? 'selected' : ''}>Inactivos</option></select><button data-act="usr-nuevo" class="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold">+ Nuevo usuario</button></div>
+      <div class="flex flex-wrap items-center gap-2">${buscador('usrQ', 'Buscar nombre, correo o rol...')}<select data-in="usrEst" class="${SEL}"><option value="TODOS">Todos</option><option value="ACTIVOS" ${usrEst === 'ACTIVOS' ? 'selected' : ''}>Activos</option><option value="INACTIVOS" ${usrEst === 'INACTIVOS' ? 'selected' : ''}>Inactivos</option></select><button data-act="usr-nuevo" class="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold">+ Nuevo usuario</button>${faltantesPadron().length && (esSuper() || rol() === 'ADMIN') ? `<button data-act="usr-crear-faltantes" class="px-3.5 py-2 rounded-xl bg-cyan-700 text-white text-xs font-extrabold" title="Crea, sin acceso a la app, a los intermediarios activos del padrón que aún no tienen usuario">➕ Crear ${faltantesPadron().length} intermediario(s) del padrón</button>` : ''}</div>
     </div>
     <p class="text-[11px] text-slate-500">Los usuarios no se eliminan: se <strong>inactivan</strong>. Inactivar bloquea el acceso a los datos y el inicio de sesión. El SUPERADMIN no puede inactivarse.</p>
     <div class="overflow-x-auto tabla-scroll"><table class="w-full text-left text-xs">
       ${thSort('usr', [{ k: 'nombre', l: 'Nombre / Correo' }, { k: 'rol', l: 'Rol / Licencia' }, { k: 'doble', l: 'Doble Función' }, { k: 'pct', l: '% Admin.' }, { k: 'estado', l: 'Estado' }, '>Acciones'])}
       <tbody class="divide-y divide-slate-100">
         ${lista.map(u => `<tr class="hover:bg-slate-50 ${u.activo ? '' : 'opacity-60 bg-slate-50'}">
-          <td class="px-4 py-2.5"><div class="font-bold text-slate-900">${escapeHtml(u.nombre)}</div><div class="text-[11px] text-slate-500">${escapeHtml(u.correo)}${u.telefono ? ' • ' + escapeHtml(u.telefono) : ''}</div></td>
+          <td class="px-4 py-2.5"><div class="font-bold text-slate-900">${escapeHtml(u.nombre)}</div><div class="text-[11px] text-slate-500">${u.sin_acceso ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">Sin acceso a la app</span>' : escapeHtml(u.correo)}${u.telefono ? ' • ' + escapeHtml(u.telefono) : ''}</div></td>
           <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded bg-slate-100 font-bold">${u.rol === 'AGENTE' ? 'INTERMEDIARIO' : escapeHtml(u.rol)}</span>${u.licencia_sugese ? ' • <span class="font-mono">' + escapeHtml(u.licencia_sugese) + '</span>' : ''}${u.rol === 'ASISTENTE' && u.agente_id ? `<div class="text-[10px] text-slate-500">Asiste a: ${escapeHtml(ownerNombre(u.agente_id))}</div>` : ''}</td>
           <td class="px-4 py-2.5">${(u.rol === 'ADMIN' || u.rol === 'SUPERADMIN') ? `<label class="inline-flex items-center gap-1.5 font-bold text-cyan-900 cursor-pointer"><input type="checkbox" data-act="usr-es-agente" data-id="${u.id}" ${u.es_agente ? 'checked' : ''}><span>Cartera propia</span></label>` : (u.rol === 'AGENTE' ? '<span class="text-emerald-700 font-bold">Sí</span>' : '—')}</td>
           <td class="px-4 py-2.5"><input type="number" step="0.01" data-act-change="usr-admin-pct" data-id="${u.id}" value="${Number(u.pct_admin_cartera || 0)}" class="w-20 px-2 py-1 rounded-lg border border-slate-300 text-xs tabular-nums"></td>
-          <td class="px-4 py-2.5">${u.rol === 'SUPERADMIN' ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold" title="El SUPERADMIN no se puede inactivar">🔒 Activo</span>' : `<label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" data-act="usr-activo" data-id="${u.id}" ${u.activo ? 'checked' : ''}> ${u.activo ? 'Activo' : '<strong class="text-rose-700">Inactivo</strong>'}</label>`}</td>
+          <td class="px-4 py-2.5">${u.rol === 'SUPERADMIN' ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold" title="El SUPERADMIN no se puede inactivar">🔒 Activo</span>' : u.sin_acceso ? `<button data-act="usr-habilitar" data-id="${u.id}" class="px-2.5 py-1 rounded-lg bg-emerald-700 text-white font-bold text-[11px]">🔑 Habilitar acceso</button>` : `<label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" data-act="usr-activo" data-id="${u.id}" ${u.activo ? 'checked' : ''}> ${u.activo ? 'Activo' : '<strong class="text-rose-700">Inactivo</strong>'}</label>`}</td>
           <td class="px-4 py-2.5 text-right whitespace-nowrap"><button data-act="usr-editar" data-id="${u.id}" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[11px] font-bold">✏️ Editar</button></td>
         </tr>`).join('')}
       </tbody>
@@ -193,7 +193,7 @@ function modalEditarUsuario(u, v = {}) {
       : `<input type="hidden" name="agente_id" value="">`}
     <div class="flex flex-wrap gap-4 pt-1">
       <label class="inline-flex items-center gap-2 text-xs font-bold text-cyan-900 cursor-pointer"><input type="checkbox" name="es_agente" ${(v.es_agente !== undefined ? v.es_agente : u.es_agente) ? 'checked' : ''}> Doble función (cartera propia)</label>
-      <label class="inline-flex items-center gap-2 text-xs font-bold text-emerald-900 cursor-pointer"><input type="checkbox" name="activo" ${(v.activo !== undefined ? v.activo : u.activo) ? 'checked' : ''}> Usuario activo</label>
+      ${u.sin_acceso ? '<p class="text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Sin acceso a la app. Completa aquí los datos y después usa «🔑 Habilitar acceso» en la lista de Usuarios.</p>' : `<label class="inline-flex items-center gap-2 text-xs font-bold text-emerald-900 cursor-pointer"><input type="checkbox" name="activo" ${(v.activo !== undefined ? v.activo : u.activo) ? 'checked' : ''}> Usuario activo</label>`}
     </div>
     ${modalBtns('Guardar cambios')}
   </form>`, 'max-w-2xl');
@@ -242,7 +242,7 @@ FORMS['usr-editar'] = fd => conTarea('usr-ed', async () => {
     telefono: telClean || null,
     fecha_nacimiento: fd.get('fecha_nacimiento') || null,
     agente_id: rolNuevo === 'ASISTENTE' ? (fd.get('agente_id') || null) : null,
-    activo: fd.get('activo') === 'on'
+    activo: u.sin_acceso ? false : fd.get('activo') === 'on'
   };
   if (esSuper()) campos.modo_prueba = false; // v4.3: el modo de prueba es solo por sesión
   if (!campos.nombre) throw new Error('El nombre es obligatorio.');
@@ -382,6 +382,11 @@ function paramSociedades() {
   </div>`;
 }
 ACC['soc-activa'] = async el => {
+  if (!esSuper()) { render(); throw new Error('Solo el Superadministrador activa o inactiva sociedades.'); }
+  if (!el.checked) {
+    const nUsr = S.cat.perfiles.filter(p => p.sociedad_id === el.dataset.id).length;
+    if (!window.confirm(`Al inactivar esta sociedad, sus ${nUsr} usuario(s) pierden el acceso (solo el Superadministrador conserva el suyo). Los datos NO se borran y al reactivarla todo vuelve. ¿Inactivar?`)) { render(); return; }
+  }
   await activarSociedad(el.dataset.id, el.checked);
   const s = S.cat.sociedades.find(x => x.id === el.dataset.id);
   if (el.checked && s && !S.cat.perfiles.some(p => p.sociedad_id === s.id && p.rol === 'ADMIN')) {
@@ -430,16 +435,52 @@ function paramPadron() {
     </tbody></table></div>${pg.nav}
   </div>`;
 }
-ACC['pad-activo'] = el => q(sb.from('sugese_intermediarios').update({ activo: el.checked }).eq('id', el.dataset.id)).then(() => {
+ACC['pad-activo'] = el => q(sb.from('sugese_intermediarios').update({ activo: el.checked }).eq('id', el.dataset.id)).then(async () => {
   const it = S.cat.intermediarios.find(i => String(i.id) === el.dataset.id); if (it) it.activo = el.checked;
   toast(el.checked ? 'Intermediario activado.' : 'Intermediario desactivado.', 'info'); render();
-  // v4.3: al activar un intermediario ligado a una sociedad sin usuario, se abre la creación de su usuario inactivo
-  // (Supabase exige correo y contraseña para crear la cuenta, por eso se piden aquí).
+  // v5: al activar un intermediario ligado a una sociedad sin usuario, se crea su usuario SIN ACCESO (inactivo, sin correo ni teléfono):
+  // sirve para asignarle carteras; la cuenta se crea en el servidor (función «intermediarios-padron»).
   if (el.checked && it) {
-    const soc = S.cat.sociedades.find(z => interDeSociedad(it, z));
-    const tieneUsuario = S.cat.perfiles.some(p => (it.licencia && String(p.licencia_sugese || '') === String(it.licencia)) || (it.cedula && sanitizeCedula(p.cedula || '') === sanitizeCedula(it.cedula)));
-    if (soc && soc.activa && !tieneUsuario) modalCrearUsuario({ sociedad_id: soc.id, rol: 'AGENTE', nombre: it.nombre, cedula: it.cedula || '', licencia: it.licencia || '', inactivo: true });
+    const soc = S.cat.sociedades.find(z => z.activa && interDeSociedad(it, z));
+    const tieneUsuario = S.cat.perfiles.some(pf => (it.licencia && String(pf.licencia_sugese || '') === String(it.licencia)) || (it.cedula && sanitizeCedula(pf.cedula || '') === sanitizeCedula(it.cedula)));
+    if (soc && !tieneUsuario) await crearIntermediarioSinAcceso(it.id, soc.id);
   }
+});
+async function llamarIntermediarios(cuerpo) {
+  const { data, error } = await sb.functions.invoke('intermediarios-padron', { body: cuerpo });
+  let msg = data && data.error;
+  if (error && !msg) { try { const j = await error.context.json(); msg = j && j.error; } catch (_) {} msg = msg || errMsg(error); }
+  if (msg) throw new Error(msg);
+  return data;
+}
+async function crearIntermediarioSinAcceso(sugeseId, socId) {
+  const r = await llamarIntermediarios({ accion: 'activar', sugese_id: sugeseId, sociedad_id: socId });
+  S.cat.perfiles = (await fetchAll('perfiles_operativos')); rebuildIndexes(); render();
+  toast(`${r.nombre} quedó como intermediario SIN ACCESO: ya puedes asignarle carteras.`);
+}
+function faltantesPadron() {
+  const soc = S.sociedad; if (!soc || !soc.activa) return [];
+  return intermediariosPadronSociedad(soc.id);
+}
+ACC['usr-crear-faltantes'] = () => conTarea('pad-sin', async () => {
+  const lista = faltantesPadron(); if (!lista.length) return;
+  let ok = 0; const fallos = [];
+  for (const x of lista) {
+    try { await llamarIntermediarios({ accion: 'activar', sugese_id: x.id, sociedad_id: S.sociedadId }); ok++; }
+    catch (e) { fallos.push(`${x.licencia}: ${e.message}`); }
+  }
+  S.cat.perfiles = (await fetchAll('perfiles_operativos')); rebuildIndexes(); render();
+  toast(`${ok} intermediario(s) creados sin acceso.` + (fallos.length ? ` Fallaron ${fallos.length}: ${fallos.slice(0, 2).join(' | ')}` : ''), fallos.length ? 'error' : undefined);
+});
+ACC['usr-habilitar'] = el => {
+  const u = S.cat.perfiles.find(p => p.id === el.dataset.id); if (!u) return;
+  abrirModal(`Habilitar acceso — ${u.nombre}`, `<form data-form="usr-habilitar" class="space-y-3"><input type="hidden" name="id" value="${u.id}">
+    <p class="text-xs text-slate-600">Conserva su cartera y su historial. Se le asigna un correo real y una contraseña inicial; después puede cambiarla con «Olvidé mi contraseña».</p>
+    ${campo('correo', 'Correo de acceso', { tipo: 'email', req: true })}${campo('clave', 'Contraseña inicial (mín. 8 car.)', { tipo: 'password', req: true })}${modalBtns('Habilitar acceso')}</form>`, 'max-w-md');
+};
+FORMS['usr-habilitar'] = fd => conTarea('usr-hab', async () => {
+  await llamarIntermediarios({ accion: 'habilitar', perfil_id: fd.get('id'), correo: String(fd.get('correo') || '').trim(), clave: String(fd.get('clave') || '') });
+  S.cat.perfiles = (await fetchAll('perfiles_operativos')); rebuildIndexes(); cerrarModal(); toast('Acceso habilitado: ya puede iniciar sesión.'); render();
 });
 ACC['pad-vincular'] = el => conTarea('pad-vinc', async () => {
   const { error } = await sb.rpc('vincular_intermediario', { p_id: Number(el.dataset.id) });

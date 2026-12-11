@@ -3,7 +3,7 @@
 // =========================================================================
 VISTAS.traspasos = () => {
   const socsActivas = S.cat.sociedades.filter(s => s.activa);
-  const perfsActivos = S.cat.perfiles.filter(p => p.activo && (p.rol === 'AGENTE' || p.es_agente));
+  const perfsActivos = S.cat.perfiles.filter(p => (p.activo || p.sin_acceso) && (p.rol === 'AGENTE' || p.es_agente));
   const socNom = id => (S.cat.sociedades.find(s => s.id === id) || {}).nombre || '—';
   const trEst = F('trEst', 'TODOS');
   let lista = (S.traspasos || []).filter(t => trEst === 'TODOS' || t.estado_traspaso === trEst).slice().sort((a, b) => String(b.created_at || b.desde || '').localeCompare(String(a.created_at || a.desde || '')));
@@ -40,7 +40,7 @@ VISTAS.traspasos = () => {
 };
 
 ACC['traspaso-nuevo'] = () => {
-  const perfs = S.cat.perfiles.filter(p => p.activo && (p.rol === 'AGENTE' || p.es_agente));
+  const perfs = S.cat.perfiles.filter(p => (p.activo || p.sin_acceso) && (p.rol === 'AGENTE' || p.es_agente));
   const socNom = id => (S.cat.sociedades.find(s => s.id === id) || {}).nombre || 'Sin sociedad';
   const opts = perfs.map(p => [p.id, `${p.nombre} — [${socNom(p.sociedad_id)}]`]);
   abrirModal('Iniciar Traspaso de Cartera entre Sociedades', `<form data-form="traspaso-nuevo" class="space-y-3">

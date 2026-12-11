@@ -10,7 +10,7 @@ const esAdmin = () => rol() === 'ADMIN' || rol() === 'SUPERADMIN';
 const esAsist = () => rol() === 'ASISTENTE';
 const F = (k, d = '') => (ui.f[k] === undefined ? d : ui.f[k]);
 const getOwners = () => {
-  const list = S.cat.perfiles.filter(p => p.activo && p.sociedad_id === S.sociedadId && (p.rol === 'AGENTE' || p.es_agente));
+  const list = S.cat.perfiles.filter(p => (p.activo || p.sin_acceso) && p.sociedad_id === S.sociedadId && (p.rol === 'AGENTE' || p.es_agente));
   return list.sort((a, b) => a.nombre.localeCompare(b.nombre));
 };
 const ownerNombre = id => (S.idx.perf.get(id) || S.cat.perfiles.find(p => p.id === id) || {}).nombre || '—';

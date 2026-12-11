@@ -95,6 +95,7 @@ function exportarFilasXlsx(filas, hoja, nombre) {
   if (!filas.length) throw new Error('No hay filas seleccionadas para exportar.');
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas), hoja.slice(0, 31));
   XLSX.writeFile(wb, nombre); toast(`Excel exportado: ${nombre}`);
+  logActividad('EXPORTACION', `Exportó ${filas.length} fila(s) de ${hoja}`);
 }
 function descargarArchivoTexto(nombre, contenido, mime) {
   const blob = new Blob([contenido], { type: mime + ';charset=utf-8' });
@@ -298,6 +299,7 @@ async function registrarBitacoraIds(ids, tipo, canal, cli) {
   try {
     await q(sb.from('notificaciones_log').insert(filas.map(f => ({ ...f, usuario_id: S.perfil.id, tipo, canal, destino: destino || null, estado: 'ABIERTO', modo_prueba: !!st.activo }))));
   } catch (e) { toast('El aviso se abrió, pero no se pudo guardar en la bitácora: ' + errMsg(e), 'error'); }
+  logActividad('AVISOS', `Envió ${filas.length} aviso(s) por ${canal} (${tipo})`);
 }
 ACC['msg-copiar'] = async el => {
   const t = ui.despachoCola && ui.despachoCola.tarjetas[Number(el.dataset.i)]; if (!t) return;

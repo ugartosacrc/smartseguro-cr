@@ -4,7 +4,8 @@
 VISTAS.parametros = () => {
   const tabs = [
     ['prueba', '🧪 Modo de Prueba'],
-    ['tema', '🇨🇷 Tema Encabezado']
+    ['tema', '🇨🇷 Tema Encabezado'],
+    ['bitacora', '🧾 Bitácora de actividad']
   ];
   if (esAdmin()) {
     tabs.push(
@@ -32,6 +33,7 @@ VISTAS.parametros = () => {
   else if (tab === 'traspasos' && esAdmin()) body = VISTAS.traspasos();
   else if (tab === 'ubicaciones' && esSuper()) body = paramUbicaciones();
   else if (tab === 'tema') body = paramTemaEncabezado();
+  else if (tab === 'bitacora') body = paramBitacora();
   else if (tab === 'comisiones' && esAdmin()) body = paramComisiones();
   else if (tab === 'usuarios' && esAdmin()) body = paramUsuarios();
   else if (tab === 'cuentas' && esAdmin()) body = superCuentas();
@@ -48,7 +50,7 @@ VISTAS.parametros = () => {
     ${body}
   </div>`;
 };
-ACC['param-tab'] = el => { ui.paramTab = el.dataset.t; render(); };
+ACC['param-tab'] = el => { ui.paramTab = el.dataset.t; if (ui.paramTab === 'bitacora') { cargarBitacora(); return; } render(); };
 
 function paramModoPrueba() {
   const st = getSessionTest();
