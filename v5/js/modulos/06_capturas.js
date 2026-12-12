@@ -364,7 +364,7 @@ VISTAS.capturas = () => {
       ${card('2. 👷 Vencimientos RT (.xlsx)', 'Permite varios archivos • Riesgos del Trabajo 7 dígitos.', file('vencimientos', '.xlsx,.xls', true))}
       ${card('3. 🧾 Cajero Virtual (.pdf)', 'Permite varios PDFs • Se abre en Conciliación de Vencimientos vs Pagos.', file('cajero', '.pdf,application/pdf', true))}
       ${card('4. 🧾 Recibo Individual (.pdf)', 'Crea Asegurado + Póliza nueva (1 año) desde comprobante PDF.', `<button data-act="recibo-ind-abrir" class="px-3 py-2 rounded-xl bg-cyan-800 hover:bg-cyan-900 text-white text-xs font-extrabold">📄 Registrar Recibo</button>`)}
-      ${!esAsist() ? card('5. 💼 Reporte Comisiones INS (.xlsx)', 'Agrupa PAGO_REINT por póliza, fechas AAAAMMDD e INDICADOR (CRC/USD).', file('comisiones-ins', '.xlsx,.xls', true)) : ''}
+      ${!esAsist() ? card('5. 💼 Reporte Comisiones INS (.xlsx)', 'Se guarda por quincena (I Q / II Q), se liga a los recibos y se compara con la comisión esperada. CRC y USD separados.', file('comisiones-ins', '.xlsx,.xls', true)) : ''}
     </div>${gate}</div>`;
 };
 

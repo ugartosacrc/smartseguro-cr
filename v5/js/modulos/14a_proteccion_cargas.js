@@ -3,7 +3,7 @@
 // · Confirmación obligatoria de sociedad activa e intermediario destino antes de cada carga.
 // · Destino recordado por sociedad tras refrescar (se vuelve a confirmar igual).
 // · Cuadro de resultado al cargar asegurados.
-// · Casillas y aprobación masiva en las bandejas de la conciliación de comisiones.
+// · (a15) Las casillas y la aprobación masiva de comisiones pasaron a 07_conciliacion_comisiones.js.
 // · Auditoría posterior a cada carga (dueño, sociedad, duplicados, solapes, huérfanos).
 // Se carga DESPUÉS de los demás módulos: envuelve las acciones existentes sin reescribirlas.
 // =========================================================================
@@ -162,62 +162,4 @@ envolver('cap-aplicar', async () => {
   const ok = await confirmarCarga({ tipo: 'Pólizas', archivo: c.archivo, ownerId: owner, resumen: [['Pólizas nuevas', plan.nuevas.length], ['Pólizas que se actualizan', plan.actualizadas.length], ['Asegurados nuevos', plan.clientesNuevos.size]] });
   return ok ? { owner } : false;
 }, async () => { await auditarYMostrar(); });
-envolver('ccom-guardar', async el => {
-  const cc = ui.concCom; if (!cc) return false;
-  const cierra = el.dataset.e === 'CERRADA';
-  return (await confirmarCarga({ tipo: cierra ? 'Cierre de conciliación de comisiones' : 'Borrador de conciliación de comisiones', archivo: cc.archivo, resumen: [['Período', cc.periodo || '—'], ['Registros', cc.items.length]] })) ? {} : false;
-}, async (_, el) => { if (el.dataset.e === 'CERRADA') await auditarYMostrar(); });
-
-// ---------- Aprobación masiva en la conciliación de comisiones ----------
-ui.ccSel = ui.ccSel || new Set();
-const CC_MASIVA = { DEDUCCION_PROPUESTA: 'CONFIRMADO', POSIBLE_COBRO_DOBLE: 'OMITIDO', COBRO_SIN_PERIODO: 'OMITIDO', DEDUCCION_CANCELACION: 'CANCELACION_REVISADA' };
-const ccSeleccionable = it => it.estadoResolucion === 'PENDIENTE' && (!!CC_MASIVA[it.escenario] || (it.escenario === 'DIFERENCIA_MONTO' && it.pagosPol && it.pagosPol.length > 0));
-function ccFiltrados() {
-  const cc = ui.concCom, sub = cc.subTab || 'TODOS', mon = F('ccMon', 'TODAS'), qt = normalizeTextKey(F('ccQ'));
-  return (sub === 'TODOS' ? cc.items : sub === 'REVISAR_DED' ? cc.items.filter(x => ['POSIBLE_COBRO_DOBLE', 'COBRO_SIN_PERIODO'].includes(x.escenario)) : cc.items.filter(x => x.escenario === sub))
-    .filter(x => (mon === 'TODAS' || x.moneda === mon) && (!qt || normalizeTextKey(x.numeroPoliza + ' ' + (x.aseguradoReportado || '')).includes(qt)));
-}
-function ccSeleccion() { const cc = ui.concCom; return cc ? cc.items.filter(x => ui.ccSel.has(x.key) && ccSeleccionable(x)) : []; }
-function ccCasilla(it) { return ccSeleccionable(it) ? `<input type="checkbox" data-act="ccom-sel" data-k="${escapeHtml(it.key)}" ${ui.ccSel.has(it.key) ? 'checked' : ''}>` : ''; }
-function ccCasillaTodos(filtrados) { const s = filtrados.filter(ccSeleccionable); return s.length ? `<input type="checkbox" data-act="ccom-sel-todos" ${s.every(x => ui.ccSel.has(x.key)) ? 'checked' : ''} title="Marcar todas las pendientes de esta bandeja">` : ''; }
-function ccBarraMasiva(filtrados) {
-  const total = filtrados.filter(ccSeleccionable).length; if (!total) return '';
-  const sel = ccSeleccion(), nProp = sel.filter(x => x.escenario === 'DEDUCCION_PROPUESTA').length;
-  return `<div class="bg-slate-900 text-white rounded-2xl px-4 py-2.5 flex flex-wrap items-center gap-3 text-xs"><span class="font-extrabold">☑ ${sel.length} seleccionada(s) de ${total} pendientes en esta bandeja</span>
-    <button data-act="ccom-aprobar-sel" ${sel.length && !ocupado('ccom-masiva') ? '' : 'disabled'} class="px-3 py-1.5 rounded-xl bg-emerald-600 font-extrabold disabled:opacity-40">✓ Aprobar / confirmar seleccionadas</button>
-    ${nProp ? `<button data-act="ccom-descartar-sel" class="px-3 py-1.5 rounded-xl bg-white text-slate-800 font-extrabold">Descartar propuestas seleccionadas (${nProp})</button>` : ''}
-    <button data-act="ccom-sel-limpiar" class="px-3 py-1.5 rounded-xl border border-slate-500 font-bold">Limpiar</button></div>`;
-}
-ACC['ccom-sel'] = el => { if (el.checked) ui.ccSel.add(el.dataset.k); else ui.ccSel.delete(el.dataset.k); render(); };
-ACC['ccom-sel-todos'] = el => { ccFiltrados().filter(ccSeleccionable).forEach(x => { if (el.checked) ui.ccSel.add(x.key); else ui.ccSel.delete(x.key); }); render(); };
-ACC['ccom-sel-limpiar'] = () => { ui.ccSel.clear(); render(); };
-(function () { const t = ACC['ccom-tab']; ACC['ccom-tab'] = el => { ui.ccSel.clear(); t(el); }; })();
-function sumaPorMoneda(l, f) { const s = { CRC: 0, USD: 0 }; l.forEach(x => { s[x.moneda === 'USD' ? 'USD' : 'CRC'] = roundMoney(s[x.moneda === 'USD' ? 'USD' : 'CRC'] + Number(f(x) || 0)); }); return s; }
-ACC['ccom-aprobar-sel'] = async () => {
-  const sel = ccSeleccion(); if (!sel.length) return;
-  const dif = sel.filter(x => x.escenario === 'DIFERENCIA_MONTO'), resto = sel.filter(x => x.escenario !== 'DIFERENCIA_MONTO');
-  const m = sumaPorMoneda(dif, x => x.pagoReintNeto);
-  const ok = await confirmarAccion({
-    titulo: 'Aprobar seleccionadas', boton: `Aprobar ${sel.length}`,
-    filas: [['Sociedad activa', sociedadTxt()], ['Propuestas de deducción a confirmar', sel.filter(x => x.escenario === 'DEDUCCION_PROPUESTA').length], ['Cobros / deducciones marcados como revisados', resto.filter(x => x.escenario !== 'DEDUCCION_PROPUESTA').length],
-      ['Diferencias de monto: la comisión pasa al monto del INS', dif.length ? `${dif.length} (${fmtMonto(m.CRC, 'CRC')}${m.USD ? ' • ' + fmtMonto(m.USD, 'USD') : ''})` : '0']],
-    avisos: dif.length ? ['Las diferencias de monto modifican la comisión de los pagos en la base y no se deshacen desde aquí.'] : [], check: 'Revisé la selección y quiero aprobarla.'
-  });
-  if (!ok) return;
-  await conTarea('ccom-masiva', async () => {
-    let bien = 0, mal = 0;
-    for (const it of sel) {
-      try {
-        if (it.escenario === 'DIFERENCIA_MONTO') { await aprobarComisionConciliada(it.pagosPol[0].id, it.pagoReintNeto); it.comSistema = it.pagoReintNeto; it.diferencia = 0; it.estadoResolucion = 'APROBADO'; }
-        else it.estadoResolucion = CC_MASIVA[it.escenario];
-        ui.ccSel.delete(it.key); bien++;
-      } catch (e) { mal++; }
-    }
-    toast(`${bien} registro(s) aprobados${mal ? `, ${mal} con error (siguen seleccionados)` : ''}.`, mal ? 'warning' : 'success');
-  });
-};
-ACC['ccom-descartar-sel'] = () => {
-  const l = ccSeleccion().filter(x => x.escenario === 'DEDUCCION_PROPUESTA'); l.forEach(x => { x.estadoResolucion = 'DESCARTADO'; ui.ccSel.delete(x.key); });
-  render(); toast(`${l.length} propuesta(s) descartadas.`, 'info');
-};
-TAREA_ETQ['ccom-masiva'] = 'Aprobando seleccionadas';
+// (a15) La conciliación de comisiones ahora vive en la base: su confirmación, casillas y aprobación masiva están en 07_conciliacion_comisiones.js.
