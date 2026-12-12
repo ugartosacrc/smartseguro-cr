@@ -185,7 +185,7 @@ function calcularBurbujasNav() {
   });
   let cliAct = 0, cliIna = 0;
   clis.forEach(c => { if (cliConVig.has(c.id)) cliAct++; else cliIna++; });
-  const concPend = ui.concil ? ui.concil.items.filter(i => i.estado === 'LISTO' || i.estado === 'MULTIPOLIZA' || i.estado === 'NO_ENCONTRADA').length : 0;
+  const concPend = (typeof cajPendientes === 'function' && ui.cajero) ? cajPendientes() : 0;
   const traspPend = (S.traspasos || []).filter(t => t.estado_traspaso === 'EN_TRASPASO').length;
   return { polVig, polCan, venc30, cliAct, cliIna, concPend, traspPend };
 }
@@ -198,7 +198,7 @@ function navItems() {
   const list = [
     ['dashboard', esAsist() ? 'Avance de Cobranza' : 'Dashboard Ejecutivo', '📊', ''],
     ['capturas', 'Capturas y Pre-Verificación', '📥', ''],
-    ['conciliacion', 'Conciliación Vencimientos vs Pagos', '⚖️', solo(b.concPend, 'bg-amber-500 text-white', 'Recibos del Cajero Virtual pendientes: listos para aplicar, multipóliza o no encontrados')],
+    ['conciliacion', 'Conciliación Vencimientos vs Pagos', '⚖️', solo(b.concPend, 'bg-amber-500 text-white', 'Pagos del Cajero Virtual por revisar o sin póliza en la cartera')],
     ['vencimientos', 'Próximos Vencimientos', '⏰', solo(b.venc30, 'bg-cyan-100 text-cyan-950', 'Pólizas vigentes por cobrar: vencen en los próximos 30 días, en período de gracia o vencidas rehabilitables')],
     ['notificaciones', 'Centro de Notificaciones', '📲', ''],
     ['clientes', 'Asegurados / Clientes', '👥', doble(b.cliAct, b.cliIna, 'Asegurados activos: tienen al menos una póliza vigente', 'Asegurados inactivos: ninguna póliza vigente (todas canceladas o concluidas)')],

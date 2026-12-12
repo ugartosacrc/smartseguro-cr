@@ -1,204 +1,253 @@
 // =========================================================================
-// VISTA: CONCILIACIÓN BIDIRECCIONAL AL 100 %
+// VISTA: CONCILIACIÓN DE PAGOS DEL ASEGURADO (prima) — CAJERO VIRTUAL DEL INS
+// v5.0.0-a14 — ETAPA 1: libro acumulativo en la base (tabla cajero_lineas, migración v3.23).
+// · Cada reporte del cajero (PDF) se guarda línea por línea; la base liga cada pago a su recibo.
+// · Estados por línea: aplicada, por revisar, sin póliza, sin recibo, previa a lo cargado, desestimada.
+// · Lo que no se liga hoy se reintenta solo cuando llega el vencimiento o la póliza (disparadores).
+// · Pago adelantado: hasta 30 días antes del inicio del recibo (decisión del 11 dic 2026).
+// · La pantalla se lee de la base (v_cajero_lineas, v_recibos_sin_pago) y se filtra aquí.
 // =========================================================================
-ARCHIVOS.cajero = async files => {
-  const todasEntradas = [], nombres = [];
-  for (const f of files) {
-    const buf = await f.arrayBuffer();
-    const pages = await extractPdfTextLines(buf);
-    const entradas = parseCajeroVirtualPdfLines(pages);
-    nombres.push(f.name);
-    todasEntradas.push(...entradas);
-  }
-  if (!todasEntradas.length) throw new Error('No se encontraron recibos en los PDF seleccionados.');
-  const items = conciliarCajero(todasEntradas, polVisibles(), S.refsAplicadas);
-  ui.concil = { archivo: nombres.join(' + '), items, montos: {}, excl: new Set(), soloAjuste: new Set(), subTab: 'LISTO' };
-  S.vista = 'conciliacion';
-  toast(`${items.length} recibos leídos de ${files.length} archivo(s).`, 'info');
-};
-const ESTADO_CONC = {
-  SIN_PAGO: ['bg-rose-100 text-rose-900', '1. En Vencimientos (NO en Pagos)'],
-  NO_ENCONTRADA: ['bg-amber-100 text-amber-950', '2. En Pagos (NO en Vencimientos)'],
-  MULTIPOLIZA: ['bg-violet-100 text-violet-900', '3. Multipóliza'],
-  APLICADOS: ['bg-teal-100 text-teal-900', '4. Pólizas / Recibos Aplicados'],
-  LISTO: ['bg-emerald-100 text-emerald-900', '5. Recibos listos para aplicar']
-};
-VISTAS.conciliacion = () => {
-  const c = ui.concil;
-  if (!c) {
-    return `<div class="space-y-4">
-      ${cabecera('Conciliación de Vencimientos vs Pagos', 'ADMIN aplica pagos de todos los intermediarios imputándolos automáticamente a la cartera de cada póliza.', btnAyuda('conciliacion'))}
-      <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
-        <p class="text-sm text-slate-600">Selecciona uno o varios reportes del Cajero Virtual del INS (.pdf) para iniciar el cruce.</p>
-        <input type="file" multiple data-file="cajero" accept=".pdf,application/pdf" class="text-xs">
-      </div></div>`;
-  }
-  const sub = c.subTab || 'LISTO', hoy = getTodayISO();
-  const idsConRecibo = new Set();
-  c.items.forEach(i => (i.polizasEncontradas || []).forEach(x => idsConRecibo.add(x.poliza.id)));
-  const vencSinPago = polVisibles().filter(p => calcularCicloVida(p, hoy).estado === 'Vigente' && !idsConRecibo.has(p.id));
-  const noEncontradas = c.items.filter(i => i.estado === 'NO_ENCONTRADA');
-  const multipolizas = c.items.filter(i => i.estado === 'MULTIPOLIZA');
-  const aplicadosItems = c.items.filter(i => i.estado === 'DUPLICADO' || i.estado === 'INCOMPLETO' || i.estado === 'DESESTIMADO');
-  const listosItems = c.items.filter(i => i.estado === 'LISTO');
-  const listosMarcados = listosItems.filter(i => !c.excl.has(i.recibo));
-  // v4.3 multipóliza: montos precargados con la prima de vencimientos; casilla por póliza y por recibo; se marca solo si cuadra.
-  c.multiSel = c.multiSel || new Set(); c.multiPolOff = c.multiPolOff || new Set(); c.multiIni = c.multiIni || new Set();
-  multipolizas.forEach(i => {
-    if (c.multiIni.has(i.recibo)) return; c.multiIni.add(i.recibo);
-    i.polizasEncontradas.forEach(x => { const k = i.recibo + '|' + x.poliza.id; if (c.montos[k] === undefined || c.montos[k] === '') c.montos[k] = String(roundMoney(Number(x.poliza.prima_total || 0))); });
-    if (multiCuadra(i, c)) c.multiSel.add(i.recibo);
-  });
-  const multiOk = multipolizas.filter(i => c.multiSel.has(i.recibo) && multiSuma(i, c) > 0);
+ui.cajero = ui.cajero || { lineas: [], sinPago: [], cargado: false, cargando: false, error: '', sociedad: null, tab: 'REVISAR', sel: new Set() };
 
-  const counts = { SIN_PAGO: vencSinPago.length, NO_ENCONTRADA: noEncontradas.length, MULTIPOLIZA: multipolizas.length, APLICADOS: aplicadosItems.length, LISTO: listosItems.length };
-  let tablaHtml = '';
-  if (sub === 'SIN_PAGO') {
-    const pg = paginar('conc-sp', aplicarOrden('conc-sp', vencSinPago, { poliza: p => p.numero_poliza, cliente: p => clienteDe(p).nombre || '', venc: p => p.fecha_vencimiento || '', estatus: p => calcularCicloVida(p, hoy).estatus || '', prima: p => Number(p.prima_total || 0) }), 50);
-    tablaHtml = `<table class="w-full text-left text-xs">${thSort('conc-sp', [{ k: 'poliza', l: 'Aseguradora / Póliza' }, { k: 'cliente', l: 'Asegurado / Cédula' }, { k: 'venc', l: 'Vencimiento / Límite' }, { k: 'estatus', l: 'Estatus' }, { k: 'prima', l: 'Prima', right: true }, '>Acción rápida'])}<tbody class="divide-y divide-slate-100">
-      ${pg.filas.length ? pg.filas.map(p => { const cli = clienteDe(p), life = calcularCicloVida(p, hoy); return `<tr class="hover:bg-slate-50"><td class="px-4 py-2.5">${asegLogoBadge(p.aseguradora_id)} <span class="font-mono font-bold ml-1">${escapeHtml(p.numero_poliza)}</span></td>
-        <td class="px-4 py-2.5"><div class="font-bold">${escapeHtml(cli.nombre || '—')}</div><div class="font-mono text-[11px] text-slate-500">${escapeHtml(cli.cedula || '')}</div></td>
-        <td class="px-4 py-2.5 font-mono text-[11px]">Vence: ${fmtFecha(p.fecha_vencimiento)}<div>Límite: ${fmtFecha(p.fecha_limite_pago)}</div></td>
-        <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${BADGE[life.code]}">${life.estatus}</span></td>
-        <td class="px-4 py-2.5 text-right tabular-nums font-bold">${fmtMonto(p.prima_total, p.moneda)}</td>
-        <td class="px-4 py-2.5 text-right"><button data-act="cobro" data-id="${p.id}" class="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-bold">💳 Cobro externo</button></td></tr>`; }).join('') : '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Todas las pólizas vigentes tienen recibo asociado.</td></tr>'}
-    </tbody></table>${pg.nav}`;
-  } else {
-    const listaAct = sub === 'NO_ENCONTRADA' ? noEncontradas : sub === 'MULTIPOLIZA' ? multipolizas : sub === 'APLICADOS' ? aplicadosItems : listosItems;
-    const pg = paginar('conc-' + sub, aplicarOrden('conc-l', listaAct, { recibo: i => i.recibo || '', cliente: i => i.clienteNombre || '', fecha: i => i.fechaPago || '', monto: i => Number(i.montoRecibo || 0), motivo: i => i.nota || i.estado || '' }), 50);
-    const allListoChecked = listosItems.length > 0 && listosItems.every(i => !c.excl.has(i.recibo));
-    const selNE = sub === 'NO_ENCONTRADA';
-    const allNEChecked = selNE && noEncontradas.length > 0 && noEncontradas.every(i => ui.concSel.has(i.recibo));
-    tablaHtml = `${selNE && ui.concSel.size ? `<div class="px-4 py-2 bg-amber-50 border-b border-amber-200 flex items-center justify-between text-xs"><span><strong>${ui.concSel.size}</strong> recibo(s) seleccionados</span><button data-act="conc-desestimar-lote" class="px-3 py-1.5 rounded-lg bg-slate-700 text-white font-extrabold">🚫 Desestimar seleccionados (ajenos a cartera)</button></div>` : ''}<table class="w-full text-left text-xs">${thSort('conc-l', [sub === 'LISTO' ? `<input type="checkbox" data-act="conc-todos" ${allListoChecked ? 'checked' : ''}>` : sub === 'MULTIPOLIZA' ? `<input type="checkbox" data-act="conc-multi-todos" ${multipolizas.length && multipolizas.every(i => c.multiSel.has(i.recibo)) ? 'checked' : ''}>` : (selNE ? `<input type="checkbox" data-act="conc-ne-todos" ${allNEChecked ? 'checked' : ''}>` : 'Sel.'), { k: 'recibo', l: 'Recibo / ID' }, { k: 'cliente', l: 'Asegurado' }, { k: 'fecha', l: 'Fecha pago' }, { k: 'monto', l: 'Monto recibo', right: true }, { k: 'motivo', l: 'Motivo / Diagnóstico' }, '>Subsanación / Detalle'])}<tbody class="divide-y divide-slate-100">
-      ${pg.filas.length ? pg.filas.map(i => {
-        let det = '';
-        if (i.estado === 'LISTO') {
-          const p = i.polizasEncontradas[0].poliza;
-          det = `<div class="font-mono font-bold text-emerald-900">${escapeHtml(p.numero_poliza)} <span class="font-sans text-[10px] text-slate-500">(${escapeHtml(ownerNombre(p.owner_id))})</span></div>
-            <div class="text-[11px] text-slate-500">${mayusHtml(clienteDe(p).nombre || '')} • prima ${fmtMonto(p.prima_total, p.moneda)}${Math.abs(i.diferenciaPct || 0) > 0 ? ` • <span class="text-amber-700 font-bold">dif. ${i.diferenciaPct > 0 ? '+' : ''}${i.diferenciaPct}%</span>` : ''}</div>
-            <label class="inline-flex items-center gap-1 mt-1 text-[10px] font-bold text-slate-600"><input type="checkbox" data-act="conc-ajuste" data-k="${escapeHtml(i.recibo)}" ${c.soloAjuste.has(i.recibo) ? 'checked' : ''}> Endoso / Ajuste (no avanzar venc.)</label>`;
-        } else if (i.estado === 'MULTIPOLIZA') {
-          const suma = multiSuma(i, c), dif = roundMoney(suma - Number(i.montoRecibo || 0));
-          det = i.polizasEncontradas.map(x => { const k = i.recibo + '|' + x.poliza.id; return `<div class="flex items-center justify-end gap-2 mb-1"><input type="checkbox" data-act="conc-multi-pol" data-k="${escapeHtml(k)}" ${c.multiPolOff.has(k) ? '' : 'checked'}><span class="font-mono text-[11px]">${escapeHtml(x.poliza.numero_poliza)}</span><span class="text-[10px] text-slate-500 max-w-[140px] truncate" title="${mayusHtml(x.poliza.referencia || '')}">${mayusHtml(x.poliza.referencia || clienteDe(x.poliza).nombre || '')}</span><input type="number" step="0.01" data-act-change="conc-monto" data-k="${escapeHtml(k)}" value="${escapeHtml(c.montos[k] ?? '')}" placeholder="Monto" class="w-28 px-2 py-1 rounded-lg border border-slate-300 text-xs text-right"></div>`; }).join('')
-            + `<div class="text-[11px] font-bold ${Math.abs(dif) <= 1 ? 'text-emerald-700' : 'text-amber-700'}">Suma ${fmtMonto(suma, i.moneda)} • ${Math.abs(dif) <= 1 ? '✓ Cuadra con el recibo' : `Diferencia ${fmtMonto(dif, i.moneda)}`}</div>`
-            + (i.polizasEncontradas.length ? '' : '<div class="text-[11px] text-rose-700">Ninguna póliza del recibo está en la cartera.</div>');
-        } else if (i.estado === 'NO_ENCONTRADA') {
-          det = `<div class="font-mono text-[10px] text-slate-600 mb-1">Póliza: ${escapeHtml((i.polizaTokens || []).join(', ') || 'Sin número')}</div><button data-act="conc-subsanar" data-recibo="${escapeHtml(i.recibo)}" class="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold">🔧 Subsanar (3 vías)</button>`;
-        } else {
-          det = `<div class="text-[11px] text-slate-600">${escapeHtml(i.nota || '')}</div>`;
-        }
-        return `<tr class="hover:bg-slate-50">
-          <td class="px-3 py-2.5">${i.estado === 'LISTO' ? `<input type="checkbox" data-act="conc-excl" data-k="${escapeHtml(i.recibo)}" ${c.excl.has(i.recibo) ? '' : 'checked'}>` : i.estado === 'MULTIPOLIZA' ? `<input type="checkbox" data-act="conc-multi" data-k="${escapeHtml(i.recibo)}" ${c.multiSel.has(i.recibo) ? 'checked' : ''}>` : (i.estado === 'NO_ENCONTRADA' ? `<input type="checkbox" data-act="conc-ne-sel" data-k="${escapeHtml(i.recibo)}" ${ui.concSel.has(i.recibo) ? 'checked' : ''}>` : '—')}</td>
-          <td class="px-3 py-2.5 font-mono text-[11px] font-bold">${escapeHtml(i.recibo)}<div class="font-normal text-slate-500">${escapeHtml(i.idCliente || '')}</div></td>
-          <td class="px-3 py-2.5">${escapeHtml(i.clienteNombre || '—')}</td>
-          <td class="px-3 py-2.5 font-mono">${fmtFecha(i.fechaPago)}</td>
-          <td class="px-3 py-2.5 text-right tabular-nums font-bold">${fmtMonto(i.montoRecibo, i.moneda)}</td>
-          <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-800">${escapeHtml(i.nota || (i.estado === 'LISTO' ? 'Cuadrado listo para aplicar' : i.estado))}</span></td>
-          <td class="px-3 py-2.5 text-right">${det}</td>
-        </tr>`;
-      }).join('') : '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">No hay registros en esta viñeta.</td></tr>'}
-    </tbody></table>${pg.nav}`;
+const CAJ_TABS = {
+  REVISAR: ['Por revisar', 'bg-amber-100 text-amber-950'],
+  SIN_POLIZA: ['Sin póliza en la cartera', 'bg-rose-100 text-rose-900'],
+  SIN_RECIBO: ['Sin recibo / previos a lo cargado', 'bg-violet-100 text-violet-900'],
+  APLICADA: ['Aplicadas', 'bg-emerald-100 text-emerald-900'],
+  DESESTIMADA: ['Desestimadas', 'bg-slate-200 text-slate-800'],
+  SIN_PAGO: ['Vencimientos sin pago', 'bg-cyan-100 text-cyan-900']
+};
+const CAJ_ESTADO_ETQ = {
+  APLICADA: 'Aplicada al recibo', PREVIO_A_CARGA: 'Pago previo a lo cargado (ligado a la póliza)', SIN_POLIZA: 'Póliza no está en la cartera',
+  SIN_RECIBO: 'La póliza no tiene recibo que cubra esa fecha', VARIAS_POLIZAS: 'Recibo con varias pólizas', REVISAR: 'Por revisar',
+  DESESTIMADA: 'Desestimada', PENDIENTE: 'En proceso'
+};
+const CAJ_MOTIVO_ETQ = {
+  ADELANTADO: 'Pago adelantado (hasta 30 días antes del recibo)', ATRASO: 'Pago atrasado: hay un recibo anterior sin pagar',
+  POSIBLE_DOBLE: 'Posible cobro doble: el recibo de ese período ya tiene pago', MONEDA_DISTINTA: 'La moneda del recibo no coincide con la de la póliza',
+  VARIAS_DEUDAS: 'El recibo del cajero cubre varias deudas', NO_SE_LIGO: 'No se pudo ligar al recibo'
+};
+const cajTabDe = l => l.estado === 'REVISAR' || l.estado === 'VARIAS_POLIZAS' ? 'REVISAR' : l.estado === 'SIN_POLIZA' ? 'SIN_POLIZA'
+  : (l.estado === 'SIN_RECIBO' || l.estado === 'PREVIO_A_CARGA' || l.estado === 'PENDIENTE') ? 'SIN_RECIBO' : l.estado;
+const cajEtq = l => { const m = String(l.motivo || '').split(' · ')[0]; return (CAJ_MOTIVO_ETQ[m] || '') || CAJ_ESTADO_ETQ[l.estado] || l.estado; };
+const cajPendientes = () => (ui.cajero.lineas || []).filter(l => ['REVISAR', 'VARIAS_POLIZAS', 'SIN_POLIZA'].includes(l.estado)).length;
+
+async function cargarCajero() {
+  const c = ui.cajero; c.cargando = true; c.error = '';
+  try {
+    const f = x => x.eq('sociedad_id', S.sociedadId);
+    c.lineas = await fetchAll('v_cajero_lineas', x => f(x).order('fecha_pago', { ascending: false }).order('id'));
+    try { c.sinPago = await fetchAll('v_recibos_sin_pago', x => f(x).order('vigencia_desde').order('recibo_id')); } catch (_) { c.sinPago = []; }
+    c.sociedad = S.sociedadId;
+  } catch (e) { c.error = errMsg(e); c.lineas = []; c.sinPago = []; c.sociedad = S.sociedadId; }
+  finally { c.cargado = true; c.cargando = false; c.sel.clear(); render(); }
+}
+async function refrescarTrasCajero() {
+  await cargarCajero();
+  try { S.recibos = await fetchAll('recibos', x => x.eq('sociedad_id', S.sociedadId).neq('estado_cobro', 'ANULADO')); await recargarPagosEnMemoria(); rebuildIndexes(); } catch (_) {}
+}
+// ---------- Lectura del PDF y registro en el libro ----------
+ARCHIVOS.cajero = async files => {
+  if (!S.sociedadId) throw new Error('No hay sociedad activa.');
+  const leidos = [];
+  for (const f of files) {
+    const pages = await extractPdfTextLines(await f.arrayBuffer());
+    leidos.push({ nombre: f.name, hash: await huellaArchivo(f), entradas: parseCajeroVirtualPdfLines(pages) });
   }
+  const todas = leidos.flatMap(a => a.entradas.map(e => ({ ...e, _hash: a.hash })));
+  if (!todas.length) throw new Error('No se encontraron recibos en los PDF seleccionados.');
+  const buenas = todas.filter(e => /pagad/i.test(e.estadoRecibo || '') && e.fechaPago && e.montoRecibo > 0);
+  const omitidas = todas.length - buenas.length;
+  const ok = await confirmarCarga({ tipo: 'Pagos del Cajero Virtual', archivo: leidos.map(a => a.nombre).join(' + '),
+    resumen: [['Recibos leídos', todas.length], ['Recibos pagados a registrar', buenas.length], ['Omitidos (no pagados o sin fecha)', omitidas]] });
+  if (!ok) return;
+  S.vista = 'conciliacion';
+  await conTarea('cajero', async () => {
+    const previas = await cargasPrevias(leidos.map(a => a.hash));
+    const total = { conteo: {}, revisar: [], nuevas: 0, ya: 0, archivos: leidos.map(a => a.nombre), omitidas, reproceso: 0 };
+    for (const [i, a] of leidos.entries()) {
+      progreso(`Registrando en el libro del cajero: ${a.nombre}`, i, leidos.length);
+      let cargaId;
+      if (previas.has(a.hash)) { cargaId = previas.get(a.hash).id; total.reproceso++; }
+      else {
+        const [carga] = await q(sb.from('cargas_archivo').insert([{ sociedad_id: S.sociedadId, tipo: 'CAJERO', nombre_archivo: a.nombre, hash_contenido: a.hash, filas: a.entradas.length, usuario_id: S.perfil.id }]).select());
+        cargaId = carga.id;
+      }
+      const lineas = buenas.filter(e => e._hash === a.hash).map(e => ({
+        recibo: e.recibo, deudas: e.deudas || 1, identificacion: e.idCliente || '', nombre: e.clienteNombre || '', fecha: e.fechaPago,
+        monto: e.montoRecibo, moneda: e.moneda, polizas: (e.polizaTokens || []).join(' ')
+      }));
+      for (let k = 0; k < lineas.length; k += 60) {
+        const r = await q(sb.rpc('registrar_cajero_lineas', { p_carga_id: cargaId, p_lineas: lineas.slice(k, k + 60) }));
+        total.nuevas += r.nuevas || 0; total.ya += r.ya_cargadas || 0;
+        Object.entries(r.conteo || {}).forEach(([e, n]) => { total.conteo[e] = (total.conteo[e] || 0) + n; });
+        (r.revisar || []).forEach(x => total.revisar.push(x));
+      }
+    }
+    progreso(null);
+    await refrescarTrasCajero();
+    modalResultadoCajero(total);
+  });
+};
+function modalResultadoCajero(t) {
+  const orden = ['APLICADA', 'PREVIO_A_CARGA', 'REVISAR', 'VARIAS_POLIZAS', 'SIN_RECIBO', 'SIN_POLIZA', 'DESESTIMADA'];
+  const filas = orden.filter(k => t.conteo[k]).map(k => `<tr class="border-b border-slate-100"><td class="py-1">${escapeHtml(CAJ_ESTADO_ETQ[k] || k)}</td><td class="text-right font-black tabular-nums">${t.conteo[k]}</td></tr>`).join('');
+  abrirModal('Resultado de la carga del Cajero Virtual', `<div class="space-y-3 text-xs">
+    <p>${t.archivos.map(escapeHtml).join(' + ')}</p>
+    <div class="grid grid-cols-2 gap-2"><div class="p-2.5 rounded-xl bg-emerald-50 text-center"><div class="text-xl font-black">${t.nuevas}</div><div class="font-bold">Líneas nuevas en el libro</div></div><div class="p-2.5 rounded-xl bg-slate-50 text-center"><div class="text-xl font-black">${t.ya}</div><div class="font-bold">Ya estaban (se reprocesaron)</div></div></div>
+    <table class="w-full">${filas || '<tr><td>Sin líneas.</td></tr>'}</table>
+    ${t.omitidas ? `<div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">${t.omitidas} recibo(s) omitidos: no estaban pagados o no traían fecha válida.</div>` : ''}
+    ${t.reproceso ? `<div class="p-2.5 rounded-xl bg-cyan-50 border border-cyan-200">${t.reproceso} archivo(s) ya se habían cargado: se reprocesaron sus líneas sin duplicar nada.</div>` : ''}
+    ${t.revisar.length ? `<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 font-bold text-amber-950">${t.revisar.length} línea(s) quedaron pendientes: revíselas en las pestañas de la pantalla. Se reintentan solas cuando llegue el vencimiento o la póliza.</div>` : ''}
+    <div class="flex justify-end"><button data-act="cerrar-modal" class="px-4 py-2 rounded-xl bg-emerald-700 text-white font-extrabold">Entendido</button></div></div>`, 'max-w-lg');
+}
+TAREA_ETQ.cajero = 'Registrando pagos del Cajero Virtual'; TAREA_ETQ['caj-accion'] = 'Procesando';
+
+// ---------- Filtros ----------
+function cajFiltradas(lista, esLinea) {
+  const mon = F('cajMon', 'TODAS'), mes = F('cajMes', 'TODOS'), a = F('agente', 'TODOS'), qt = normalizeTextKey(F('cajQ'));
+  return lista.filter(x => (mon === 'TODAS' || x.moneda === mon) && (mes === 'TODOS' || String(x.mes || '').slice(0, 7) === mes)
+    && (a === 'TODOS' || (a === 'SIN' ? !x.owner_id : x.owner_id === a))
+    && (!qt || normalizeTextKey([x.numero_poliza, x.polizas_texto, x.recibo_cajero, x.nombre, x.identificacion, x.intermediario].join(' ')).includes(qt)));
+}
+const cajSumas = (l, f) => { const s = { CRC: 0, USD: 0 }; l.forEach(x => { s[x.moneda === 'USD' ? 'USD' : 'CRC'] += Number(f(x) || 0); }); return s; };
+const cajMontoTxt = s => `${fmtMonto(s.CRC, 'CRC')}${s.USD ? ' • ' + fmtMonto(s.USD, 'USD') : ''}`;
+
+VISTAS.conciliacion = () => {
+  const c = ui.cajero;
+  if ((!c.cargado || c.sociedad !== S.sociedadId) && !c.cargando && S.sociedadId) { c.cargando = true; setTimeout(cargarCajero, 0); }
+  const cargaOk = c.cargado && c.sociedad === S.sociedadId;
+  const lineasF = cajFiltradas(c.lineas || []);
+  const porTab = {}; Object.keys(CAJ_TABS).forEach(k => { porTab[k] = []; });
+  lineasF.forEach(l => { const t = cajTabDe(l); if (porTab[t]) porTab[t].push(l); });
+  const sinPagoF = cajFiltradas(c.sinPago || []);
+  const conteo = Object.fromEntries(Object.keys(CAJ_TABS).map(k => [k, k === 'SIN_PAGO' ? sinPagoF.length : porTab[k].length]));
+  const tab = CAJ_TABS[c.tab] ? c.tab : 'REVISAR';
+  const meses = [...new Set([...(c.lineas || []), ...(c.sinPago || [])].map(x => String(x.mes || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+  const mesSel = F('cajMes', 'TODOS');
+  const filtros = `${btnAyuda('conciliacion')}${selAgente()}${buscador('cajQ', 'Buscar póliza, recibo o asegurado...')}
+    <select data-in="cajMes" class="${SEL}"><option value="TODOS">Todos los meses</option>${meses.map(m => `<option value="${m}" ${mesSel === m ? 'selected' : ''}>${m}</option>`).join('')}</select>
+    <select data-in="cajMon" class="${SEL}">${[['TODAS', 'CRC y USD'], ['CRC', 'Colones'], ['USD', 'Dólares']].map(([v, l]) => `<option value="${v}" ${F('cajMon', 'TODAS') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const acciones = `${!esAsist() ? '<input type="file" multiple data-file="cajero" accept=".pdf,application/pdf" class="text-xs">' : ''}
+    <button data-act="caj-reintentar" ${ocupado('caj-accion') ? 'disabled' : ''} class="px-3 py-2 rounded-xl bg-slate-800 text-white text-xs font-extrabold disabled:opacity-50" title="Vuelve a intentar ligar las líneas sin póliza o sin recibo">🔄 Reintentar pendientes</button>`;
+
+  let cuerpo;
+  if (!cargaOk) cuerpo = '<div class="p-10 text-center text-sm text-slate-500">Leyendo el libro del Cajero Virtual desde la base…</div>';
+  else if (c.error) cuerpo = `<div class="p-6 text-center text-sm text-rose-800">No se pudo leer el libro: ${escapeHtml(c.error)}<div class="mt-3"><button data-act="caj-recargar" class="px-3 py-2 rounded-xl bg-slate-800 text-white text-xs font-extrabold">Reintentar lectura</button></div></div>`;
+  else if (tab === 'SIN_PAGO') cuerpo = cajTablaSinPago(sinPagoF);
+  else cuerpo = cajTablaLineas(porTab[tab], tab);
 
   return `<div class="space-y-4">
-    ${cabecera('Conciliación de Vencimientos vs Pagos', `${escapeHtml(c.archivo)} — Resolución obligatoria al 100 % para liquidación exacta de comisiones.`,
-      `${btnAyuda('conciliacion')}<input type="file" multiple data-file="cajero" accept=".pdf,application/pdf" class="text-xs"><button data-act="conc-aplicar" ${ocupado('conc') || (!listosMarcados.length && !multiOk.length) ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold disabled:opacity-50">${ocupado('conc') ? 'Aplicando…' : `✓ Aplicar ${listosMarcados.length + multiOk.length} pago(s)`}</button>`)}
-    <div class="grid grid-cols-2 lg:grid-cols-5 gap-2.5">${Object.keys(ESTADO_CONC).map(k => `<button data-act="conc-subtab" data-t="${k}" class="p-3 rounded-xl border text-left transition ${sub === k ? 'border-emerald-600 bg-emerald-50 shadow-sm' : 'border-slate-200 bg-white hover:bg-slate-50'}"><div class="text-xl font-black tabular-nums">${counts[k]}</div><div class="text-[11px] font-bold text-slate-700">${ESTADO_CONC[k][1]}</div></button>`).join('')}</div>
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto tabla-scroll">${tablaHtml}</div></div>`;
+    ${cabecera('Conciliación de Pagos del Asegurado (prima) — Cajero Virtual', 'Libro acumulativo: cada pago del cajero queda guardado, se liga a su recibo y se reintenta solo hasta resolverse.', `${filtros}${acciones}`)}
+    <div class="grid grid-cols-2 lg:grid-cols-6 gap-2.5">${Object.entries(CAJ_TABS).map(([k, [l]]) => `<button data-act="caj-tab" data-t="${k}" class="p-3 rounded-xl border text-left transition ${tab === k ? 'border-emerald-600 bg-emerald-50 shadow-sm' : 'border-slate-200 bg-white hover:bg-slate-50'}"><div class="text-xl font-black tabular-nums">${cargaOk ? conteo[k] : '…'}</div><div class="text-[11px] font-bold text-slate-700">${l}</div></button>`).join('')}</div>
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto tabla-scroll">${cuerpo}</div></div>`;
 };
-ACC['conc-subtab'] = el => { ui.concil.subTab = el.dataset.t; render(); };
-ACC['conc-ne-sel'] = el => { if (el.checked) ui.concSel.add(el.dataset.k); else ui.concSel.delete(el.dataset.k); render(); };
-ACC['conc-ne-todos'] = el => { ui.concil.items.filter(i => i.estado === 'NO_ENCONTRADA').forEach(i => { if (el.checked) ui.concSel.add(i.recibo); else ui.concSel.delete(i.recibo); }); render(); };
-ACC['conc-desestimar-lote'] = () => {
-  let n = 0;
-  ui.concil.items.forEach(i => { if (i.estado === 'NO_ENCONTRADA' && ui.concSel.has(i.recibo)) { i.estado = 'DESESTIMADO'; i.nota = 'Desestimado manualmente (pago ajeno a cartera)'; n++; } });
-  ui.concSel.clear(); render(); toast(`${n} recibo(s) desestimados.`, 'info');
-};
-ACC['conc-excl'] = el => { const s = ui.concil.excl, k = el.dataset.k; if (el.checked) s.delete(k); else s.add(k); render(); };
-ACC['conc-ajuste'] = el => { const s = ui.concil.soloAjuste, k = el.dataset.k; if (el.checked) s.add(k); else s.delete(k); render(); };
-ACC['conc-todos'] = el => { const c = ui.concil; c.items.filter(i => i.estado === 'LISTO').forEach(i => { if (el.checked) c.excl.delete(i.recibo); else c.excl.add(i.recibo); }); render(); };
-CAMBIOS['conc-monto'] = el => { ui.concil.montos[el.dataset.k] = el.value; render(); };
-function multiSuma(i, c) { return roundMoney(i.polizasEncontradas.reduce((a, x) => { const k = i.recibo + '|' + x.poliza.id; return a + (c.multiPolOff && c.multiPolOff.has(k) ? 0 : Number(c.montos[k] || 0)); }, 0)); }
-function multiCuadra(i, c) { return i.polizasEncontradas.length > 0 && Math.abs(multiSuma(i, c) - Number(i.montoRecibo || 0)) <= 1; }
-ACC['conc-multi'] = el => { const s = ui.concil.multiSel; if (el.checked) s.add(el.dataset.k); else s.delete(el.dataset.k); render(); };
-ACC['conc-multi-pol'] = el => { const s = ui.concil.multiPolOff; if (el.checked) s.delete(el.dataset.k); else s.add(el.dataset.k); render(); };
-ACC['conc-multi-todos'] = el => { const c = ui.concil; c.items.filter(i => i.estado === 'MULTIPOLIZA').forEach(i => { if (el.checked) c.multiSel.add(i.recibo); else c.multiSel.delete(i.recibo); }); render(); };
 
-ACC['conc-subsanar'] = el => {
-  const item = ui.concil.items.find(x => x.recibo === el.dataset.recibo); if (!item) return;
-  const sugeridas = (item.polizaTokens || []).join(' ');
-  abrirModal(`Subsanar Recibo ${item.recibo} (${fmtMonto(item.montoRecibo, item.moneda)})`, `
-    <div class="space-y-4 text-xs">
-      <div class="p-3 rounded-xl bg-amber-50 border border-amber-200">
-        <div><strong>Asegurado en recibo:</strong> ${escapeHtml(item.clienteNombre || '—')} (${escapeHtml(item.idCliente || 'Sin ID')})</div>
-        <div><strong>Póliza(s) reportada(s):</strong> <span class="font-mono">${escapeHtml((item.polizaTokens || []).join(', ') || 'No indicada')}</span> • <strong>Fecha pago:</strong> ${fmtFecha(item.fechaPago)}</div>
-      </div>
-      <form data-form="conc-asignar" class="space-y-2.5">
-        <input type="hidden" name="recibo" value="${escapeHtml(item.recibo)}">
-        <div><label class="block text-xs font-bold text-slate-700 mb-1">Vía 1: Vincular contra una póliza existente (digite el número)</label>
-          <input name="poliza_num" list="dl-conc-polizas" required value="${escapeHtml(sugeridas.split(' ')[0] || '')}" placeholder="Número de póliza…" class="${INPUT} font-mono uppercase">
-          <datalist id="dl-conc-polizas">${polVisibles().map(p => `<option value="${escapeHtml(p.numero_poliza)}">${mayusHtml(clienteDe(p).nombre || '')} — ${fmtMonto(p.prima_total, p.moneda)}</option>`).join('')}</datalist>
-          <p class="text-[11px] text-slate-500 mt-1">Acepta el número completo o sus últimos dígitos (si solo una póliza coincide).</p></div>
-        ${modalBtns('Vincular y pasar a Listo')}
-      </form>
-      <div class="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
-        <button data-act="conc-crear-pol" data-recibo="${escapeHtml(item.recibo)}" class="px-3.5 py-2 rounded-xl bg-cyan-800 text-white font-extrabold">+ Vía 2: Crear Asegurado y Póliza Nuevos</button>
-        <button data-act="conc-desestimar" data-recibo="${escapeHtml(item.recibo)}" class="px-3.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold">🚫 Vía 3: Desestimar (ajeno a cartera)</button>
-      </div>
-    </div>
-  `, 'max-w-xl');
+function cajTablaLineas(lista, tab) {
+  const c = ui.cajero;
+  const pg = paginar('caj-' + tab, aplicarOrden('caj', lista, { recibo: l => l.recibo_cajero, fecha: l => l.fecha_pago || '', poliza: l => l.numero_poliza || l.polizas_texto || '', cliente: l => l.nombre || '', monto: l => Number(l.monto || 0), estado: l => cajEtq(l) }), 50);
+  const accionable = tab === 'REVISAR' || tab === 'SIN_POLIZA' || tab === 'SIN_RECIBO';
+  const puedeSel = accionable || tab === 'DESESTIMADA';
+  const todos = lista.length > 0 && lista.every(l => c.sel.has(l.id));
+  const nSel = lista.filter(l => c.sel.has(l.id)).length;
+  const barra = puedeSel && lista.length ? `<div class="px-4 py-2 bg-slate-900 text-white flex flex-wrap items-center gap-3 text-xs"><span class="font-extrabold">☑ ${nSel} seleccionada(s) de ${lista.length} • ${cajMontoTxt(cajSumas(lista, l => l.monto))}</span>
+    ${tab === 'DESESTIMADA' ? `<button data-act="caj-restablecer" ${nSel ? '' : 'disabled'} class="px-3 py-1.5 rounded-xl bg-emerald-600 font-extrabold disabled:opacity-40">↩ Restablecer seleccionadas</button>`
+      : `<button data-act="caj-desestimar" ${nSel ? '' : 'disabled'} class="px-3 py-1.5 rounded-xl bg-white text-slate-900 font-extrabold disabled:opacity-40">🚫 Desestimar seleccionadas (ajenas a la cartera)</button>`}
+    <button data-act="caj-sel-limpiar" class="px-3 py-1.5 rounded-xl border border-slate-500 font-bold">Limpiar</button></div>` : '';
+  return `${barra}<table class="w-full text-left text-xs">${thSort('caj', [puedeSel ? `<input type="checkbox" data-act="caj-sel-todos" ${todos ? 'checked' : ''}>` : '', { k: 'recibo', l: 'Recibo del cajero' }, { k: 'fecha', l: 'Fecha pago' }, { k: 'poliza', l: 'Póliza' }, { k: 'cliente', l: 'Asegurado' }, { k: 'monto', l: 'Monto', right: true }, { k: 'estado', l: 'Diagnóstico' }, '>Acción'])}
+    <tbody class="divide-y divide-slate-100">${pg.filas.length ? pg.filas.map(l => {
+      const rec = l.recibo_desde ? `<div class="text-[10px] text-slate-500">Recibo: ${fmtFecha(l.recibo_desde)} – ${fmtFecha(l.recibo_hasta)}</div>` : '';
+      const puede = (l.estado === 'REVISAR' || l.estado === 'VARIAS_POLIZAS' || l.estado === 'SIN_POLIZA' || l.estado === 'SIN_RECIBO');
+      const acc = l.estado === 'VARIAS_POLIZAS' ? '<span class="text-[10px] text-slate-500">Reparto por póliza: pendiente de la revisión de diseño</span>'
+        : puede ? `<button data-act="caj-ligar" data-id="${l.id}" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold">🔧 Ligar a mano</button>` : '';
+      return `<tr class="hover:bg-slate-50">
+        <td class="px-3 py-2">${puedeSel ? `<input type="checkbox" data-act="caj-sel" data-id="${l.id}" ${c.sel.has(l.id) ? 'checked' : ''}>` : ''}</td>
+        <td class="px-3 py-2 font-mono text-[11px] font-bold">${escapeHtml(l.recibo_cajero)}<div class="font-normal text-slate-500">${escapeHtml(l.identificacion || '')}</div></td>
+        <td class="px-3 py-2 font-mono">${fmtFecha(l.fecha_pago)}</td>
+        <td class="px-3 py-2 font-mono text-[11px]"><span class="font-bold">${escapeHtml(l.numero_poliza || l.polizas_texto || '—')}</span>${l.intermediario ? `<div class="font-sans text-[10px] text-slate-500">${mayusHtml(l.intermediario)}</div>` : ''}</td>
+        <td class="px-3 py-2">${mayusHtml(l.nombre || '—')}</td>
+        <td class="px-3 py-2 text-right tabular-nums font-bold">${fmtMonto(l.monto, l.moneda)}</td>
+        <td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-800">${escapeHtml(cajEtq(l))}</span>${rec}${l.intentos > 1 ? `<div class="text-[10px] text-slate-400">${l.intentos} intentos</div>` : ''}</td>
+        <td class="px-3 py-2 text-right">${acc}</td></tr>`;
+    }).join('') : '<tr><td colspan="8" class="px-4 py-8 text-center text-slate-400">No hay registros en esta pestaña con los filtros actuales.</td></tr>'}</tbody></table>${pg.nav}`;
+}
+function cajTablaSinPago(lista) {
+  const pg = paginar('caj-sp', aplicarOrden('caj-sp', lista, { poliza: x => x.numero_poliza, interm: x => x.intermediario || '', venc: x => x.vigencia_desde || '', monto: x => Number(x.monto || 0), estado: x => x.estado_cobro }), 50);
+  return `<div class="px-4 py-2 bg-cyan-50 border-b border-cyan-200 text-xs font-bold text-cyan-950">${lista.length} recibo(s) al cobro o vencidos sin pago • ${cajMontoTxt(cajSumas(lista, x => x.monto))} <span class="font-normal text-cyan-800">(las deducciones no pasan por el cajero)</span></div>
+    <table class="w-full text-left text-xs">${thSort('caj-sp', [{ k: 'poliza', l: 'Póliza' }, { k: 'interm', l: 'Intermediario' }, { k: 'venc', l: 'Vigencia del recibo' }, '>Último día para pagar', { k: 'estado', l: 'Estado' }, { k: 'monto', l: 'Monto', right: true }])}
+    <tbody class="divide-y divide-slate-100">${pg.filas.length ? pg.filas.map(x => `<tr class="hover:bg-slate-50"><td class="px-4 py-2 font-mono font-bold">${escapeHtml(x.numero_poliza)}<div class="font-sans font-normal text-[10px] text-slate-500">${escapeHtml(x.forma_pago || '')}${x.es_deduccion ? ' • no pasa por el cajero' : ''}</div></td>
+      <td class="px-4 py-2">${mayusHtml(x.intermediario || '—')}</td><td class="px-4 py-2 font-mono">${fmtFecha(x.vigencia_desde)} – ${fmtFecha(x.vigencia_hasta)}</td>
+      <td class="px-4 py-2 font-mono text-right">${fmtFecha(x.fecha_limite_pago)}</td><td class="px-4 py-2"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${x.estado_cobro === 'VENCIDO' ? 'bg-rose-100 text-rose-900' : 'bg-amber-100 text-amber-950'}">${x.estado_cobro === 'VENCIDO' ? 'Vencido' : 'Al cobro'}</span></td>
+      <td class="px-4 py-2 text-right tabular-nums font-bold">${fmtMonto(x.monto, x.moneda)}</td></tr>`).join('') : '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">No hay recibos sin pago con los filtros actuales.</td></tr>'}</tbody></table>${pg.nav}`;
+}
+
+// ---------- Acciones ----------
+ACC['caj-tab'] = el => { ui.cajero.tab = el.dataset.t; ui.cajero.sel.clear(); ui.pagina = {}; render(); };
+ACC['caj-recargar'] = () => { ui.cajero.cargado = false; render(); };
+ACC['caj-sel'] = el => { const s = ui.cajero.sel; if (el.checked) s.add(el.dataset.id); else s.delete(el.dataset.id); render(); };
+ACC['caj-sel-todos'] = el => { const c = ui.cajero; cajFiltradas(c.lineas || []).filter(l => cajTabDe(l) === c.tab).forEach(l => { if (el.checked) c.sel.add(l.id); else c.sel.delete(l.id); }); render(); };
+ACC['caj-sel-limpiar'] = () => { ui.cajero.sel.clear(); render(); };
+ACC['caj-reintentar'] = () => conTarea('caj-accion', async () => {
+  const r = await q(sb.rpc('reintentar_cajero_pendientes', { p_sociedad: S.sociedadId }));
+  await refrescarTrasCajero();
+  const n = Object.values(r || {}).reduce((a, b) => a + Number(b), 0), ap = Number((r || {}).APLICADA || 0);
+  toast(`${n} línea(s) reintentadas: ${ap} se aplicaron.`, ap ? 'success' : 'info');
+});
+ACC['caj-desestimar'] = () => {
+  const ids = [...ui.cajero.sel]; if (!ids.length) return;
+  abrirModal(`Desestimar ${ids.length} pago(s) del cajero`, `<form data-form="caj-desestimar" class="space-y-3 text-xs">
+    <p class="text-slate-600">Se marcan como ajenas a la cartera y salen de las pestañas de trabajo. Puede restablecerlas después desde «Desestimadas».</p>
+    <div><label class="block font-bold text-slate-700 mb-1">Motivo *</label><input name="motivo" required value="Pago ajeno a la cartera" class="${INPUT}"></div>
+    ${modalBtns('Desestimar')}</form>`);
 };
-FORMS['conc-asignar'] = fd => {
-  const txt = String(fd.get('poliza_num') || '').replace(/[\s-]/g, '').toUpperCase();
-  if (!txt) throw new Error('Digite el número de póliza.');
-  const visibles = polVisibles();
-  let cand = visibles.filter(p => String(p.numero_poliza).toUpperCase() === txt);
-  if (!cand.length) cand = visibles.filter(p => String(p.numero_poliza).toUpperCase().endsWith(txt) || String(p.numero_poliza).toUpperCase().includes(txt));
-  if (!cand.length) throw new Error(`No hay ninguna póliza en la cartera visible que coincida con "${txt}".`);
-  if (cand.length > 1) throw new Error(`"${txt}" coincide con ${cand.length} pólizas (${cand.slice(0, 4).map(p => p.numero_poliza).join(', ')}…). Digite el número completo.`);
-  const pol = cand[0];
-  const item = ui.concil.items.find(x => x.recibo === fd.get('recibo'));
-  item.polizasEncontradas = [{ token: pol.numero_poliza, via: 'manual', poliza: pol }];
-  item.estado = 'LISTO';
-  item.nota = 'Subsanado manualmente (prevalece monto del recibo)';
-  cerrarModal(); render(); toast(`Recibo ${item.recibo} vinculado a ${pol.numero_poliza}.`);
-};
-ACC['conc-crear-pol'] = el => {
-  const item = ui.concil.items.find(x => x.recibo === el.dataset.recibo);
-  cerrarModal();
-  modalReciboIndividual({
-    recibo: item.recibo, numeroPoliza: (item.polizaTokens || [])[0] || '',
-    cedula: sanitizeCedula(item.idCliente || ''), asegurado: item.clienteNombre || '',
-    monto: item.montoRecibo, moneda: item.moneda, fechaPago: item.fechaPago, periodoPagoDesde: item.fechaPago,
-    tipoMovimiento: 'Renovación', origen: 'CAJERO'
-  });
-};
-ACC['conc-desestimar'] = el => {
-  const item = ui.concil.items.find(x => x.recibo === el.dataset.recibo);
-  if (item) { item.estado = 'DESESTIMADO'; item.nota = 'Desestimado manualmente (pago ajeno a cartera)'; }
-  cerrarModal(); render(); toast('Recibo desestimado.', 'info');
-};
-ACC['conc-aplicar'] = () => conTarea('conc', async () => {
-  const c = ui.concil; let n = 0, fallos = 0;
-  for (const i of c.items) {
-    const trabajos = [];
-    if (i.estado === 'LISTO' && !c.excl.has(i.recibo)) trabajos.push([i.polizasEncontradas[0].poliza, i.montoRecibo, i.recibo]);
-    if (i.estado === 'MULTIPOLIZA' && c.multiSel && c.multiSel.has(i.recibo)) i.polizasEncontradas.forEach((x, idx) => { const k = i.recibo + '|' + x.poliza.id; if (c.multiPolOff && c.multiPolOff.has(k)) return; const m = roundMoney(c.montos[k]); if (m > 0) trabajos.push([x.poliza, m, `${i.recibo}-${idx + 1}`]); });
-    for (const [pol, monto, ref] of trabajos) {
-      try {
-        const polActual = S.polizas.find(p => p.id === pol.id) || pol;
-        const life = calcularCicloVida(polActual, i.fechaPago);
-        const soloAjuste = c.soloAjuste.has(i.recibo);
-        await registrarPago(polActual, {
-          monto, fecha: i.fechaPago, referencia: ref, origen: 'CAJERO',
-          reactivarCancelada: life.code === 'CANCELADA',
-          soloAjuste,
-          nuevaPrima: monto
-        });
-        n++; i.estado = 'DUPLICADO'; i.nota = 'Aplicado correctamente (Lista Maestra)';
-      } catch (e) { fallos++; i.estado = 'INCOMPLETO'; i.nota = errMsg(e); }
-    }
-  }
-  toast(`${n} cobro(s) aplicados y reflejados en Pagos y Comisiones${fallos ? `, ${fallos} con error` : ''}.`, fallos ? 'warning' : 'success');
+FORMS['caj-desestimar'] = fd => conTarea('caj-accion', async () => {
+  const ids = [...ui.cajero.sel];
+  const n = await q(sb.rpc('desestimar_cajero_lineas', { p_ids: ids, p_motivo: String(fd.get('motivo') || '').trim() }));
+  cerrarModal(); await refrescarTrasCajero(); toast(`${n} pago(s) desestimados.`, 'info');
+});
+ACC['caj-restablecer'] = () => conTarea('caj-accion', async () => {
+  const ids = [...ui.cajero.sel]; if (!ids.length) return;
+  const r = await q(sb.rpc('restablecer_cajero_lineas', { p_ids: ids }));
+  await refrescarTrasCajero();
+  toast(`Restablecidas: ${Object.entries(r || {}).map(([k, n]) => `${n} ${(CAJ_ESTADO_ETQ[k] || k).toLowerCase()}`).join(', ') || '0'}.`, 'info');
 });
 
+// Ligar a mano: póliza + recibo sin pago elegido por el usuario (RPC resolver_cajero_linea)
+const recibosLigables = polizaId => (S.recibos || []).filter(r => r.poliza_id === polizaId && !r.pago_id && r.estado_cobro !== 'ANULADO' && (r.estado_cobro !== 'PAGADO' || r.pago_inferido))
+  .sort((a, b) => String(a.vigencia_desde).localeCompare(String(b.vigencia_desde)));
+function polizaPorNumeroCaj(txt) {
+  const t = String(txt || '').replace(/[\s-]/g, '').toUpperCase(); if (!t) return null;
+  const vis = polVisibles(); let c = vis.filter(p => String(p.numero_poliza).toUpperCase() === t);
+  if (!c.length && t.length >= 14) c = vis.filter(p => String(p.numero_poliza).toUpperCase().slice(0, 14) === t.slice(0, 14));
+  if (!c.length) c = vis.filter(p => String(p.numero_poliza).toUpperCase().endsWith(t));
+  return c.length === 1 ? c[0] : (c.length ? 'VARIAS' : null);
+}
+function modalLigar(l, numero) {
+  const pol = numero ? polizaPorNumeroCaj(numero) : null;
+  const rec = pol && pol !== 'VARIAS' ? recibosLigables(pol.id) : [];
+  const cand = l.recibo_candidato_id ? (S.recibos || []).find(r => r.id === l.recibo_candidato_id) : null;
+  abrirModal(`Ligar a mano — recibo del cajero ${l.recibo_cajero} (${fmtMonto(l.monto, l.moneda)})`, `<div class="space-y-3 text-xs">
+    <div class="p-3 rounded-xl bg-amber-50 border border-amber-200"><div><strong>Asegurado:</strong> ${mayusHtml(l.nombre || '—')} (${escapeHtml(l.identificacion || 'sin ID')})</div>
+      <div><strong>Póliza(s) del cajero:</strong> <span class="font-mono">${escapeHtml(l.polizas_texto || '—')}</span> • <strong>Fecha pago:</strong> ${fmtFecha(l.fecha_pago)}</div>
+      <div><strong>Diagnóstico:</strong> ${escapeHtml(cajEtq(l))}</div>
+      ${cand && l.motivo === 'POSIBLE_DOBLE' ? `<div class="text-rose-800 font-bold">El recibo ${fmtFecha(cand.vigencia_desde)} – ${fmtFecha(cand.vigencia_hasta)} ya tiene un pago. Ligue este solo si es de otro período.</div>` : ''}</div>
+    <form data-form="caj-ligar-buscar" class="flex gap-2 items-end"><input type="hidden" name="id" value="${l.id}">
+      <div class="flex-1"><label class="block font-bold text-slate-700 mb-1">Póliza (número completo o últimos dígitos)</label><input name="num" list="dl-caj-pol" value="${escapeHtml(numero || '')}" class="${INPUT} font-mono uppercase"></div>
+      <datalist id="dl-caj-pol">${polVisibles().map(p => `<option value="${escapeHtml(p.numero_poliza)}">${mayusHtml(clienteDe(p).nombre || '')}</option>`).join('')}</datalist>
+      <button class="px-3 py-2 rounded-xl bg-slate-800 text-white font-extrabold">Buscar recibos</button></form>
+    ${pol === 'VARIAS' ? '<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 font-bold">Ese texto coincide con varias pólizas: digite el número completo.</div>' : ''}
+    ${numero && !pol ? '<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 font-bold">No hay ninguna póliza de la cartera visible con ese número.</div>' : ''}
+    ${pol && pol !== 'VARIAS' ? `<form data-form="caj-ligar" class="space-y-2"><input type="hidden" name="id" value="${l.id}"><input type="hidden" name="poliza" value="${pol.id}">
+      <div class="font-bold text-slate-800">Recibos sin pagar de ${escapeHtml(pol.numero_poliza)} (${mayusHtml(ownerNombre(pol.owner_id))})</div>
+      ${rec.length ? rec.map((r, i) => `<label class="flex items-center gap-2 p-2 rounded-lg border border-slate-200 hover:bg-slate-50"><input type="radio" name="recibo" value="${r.id}" ${i === 0 ? 'checked' : ''}> <span class="font-mono">${fmtFecha(r.vigencia_desde)} – ${fmtFecha(r.vigencia_hasta)}</span> <span class="text-slate-500">cuota ${escapeHtml(String(r.numero_cuota || '—'))}</span> <span class="ml-auto font-bold tabular-nums">${fmtMonto(r.monto_confirmado ?? r.monto_esperado, r.moneda)}</span></label>`).join('')
+        : '<div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-600">Esa póliza no tiene recibos sin pagar. Cuando cargue el vencimiento, la línea se reintenta sola.</div>'}
+      ${rec.length ? modalBtns('Ligar pago a este recibo') : ''}</form>` : ''}
+  </div>`, 'max-w-xl');
+}
+ACC['caj-ligar'] = el => { const l = (ui.cajero.lineas || []).find(x => x.id === el.dataset.id); if (l) modalLigar(l, l.numero_poliza || (l.polizas_texto || '').split(/[\s,;/]+/)[0] || ''); };
+FORMS['caj-ligar-buscar'] = fd => { const l = (ui.cajero.lineas || []).find(x => x.id === fd.get('id')); if (l) modalLigar(l, String(fd.get('num') || '')); };
+FORMS['caj-ligar'] = fd => conTarea('caj-accion', async () => {
+  const recibo = fd.get('recibo'); if (!recibo) throw new Error('Elija el recibo al que se liga el pago.');
+  await q(sb.rpc('resolver_cajero_linea', { p_linea: fd.get('id'), p_poliza: fd.get('poliza'), p_recibo: recibo }));
+  cerrarModal(); await refrescarTrasCajero(); toast('Pago ligado al recibo.');
+});

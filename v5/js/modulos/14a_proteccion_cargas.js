@@ -162,11 +162,6 @@ envolver('cap-aplicar', async () => {
   const ok = await confirmarCarga({ tipo: 'Pólizas', archivo: c.archivo, ownerId: owner, resumen: [['Pólizas nuevas', plan.nuevas.length], ['Pólizas que se actualizan', plan.actualizadas.length], ['Asegurados nuevos', plan.clientesNuevos.size]] });
   return ok ? { owner } : false;
 }, async () => { await auditarYMostrar(); });
-envolver('conc-aplicar', async () => {
-  const c = ui.concil; if (!c) return false;
-  const n = c.items.filter(i => (i.estado === 'LISTO' && !c.excl.has(i.recibo)) || (i.estado === 'MULTIPOLIZA' && c.multiSel && c.multiSel.has(i.recibo))).length;
-  return (await confirmarCarga({ tipo: 'Pagos del Cajero Virtual', archivo: c.archivo, resumen: [['Recibos a aplicar', n]] })) ? {} : false;
-}, async () => { await auditarYMostrar(); });
 envolver('ccom-guardar', async el => {
   const cc = ui.concCom; if (!cc) return false;
   const cierra = el.dataset.e === 'CERRADA';
