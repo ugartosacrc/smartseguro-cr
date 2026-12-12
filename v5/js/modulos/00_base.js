@@ -152,7 +152,7 @@ ACC['ayuda'] = () => {
     <ul class="list-disc pl-5 space-y-1">
       <li><strong>Contexto de Movimientos:</strong> Para <code>ADMIN</code> y <code>SUPERADMIN</code>, el selector superior indica qué <strong>Intermediario</strong> recibe los nuevos registros (mientras que los pagos y pólizas existentes se reparten automáticamente en su cartera actual).</li>
       <li><strong>Fase 4 — Traspasos:</strong> Traslada carteras entre sociedades dejando las pólizas en estado <code>En Traspaso</code> (comisión suspendida) hasta registrar el oficio de confirmación.</li>
-      <li><strong>Fase 5 — Conciliación de Comisiones INS:</strong> Agrupa por <code>(Póliza, Moneda)</code> sobre <code>PAGO_REINT</code>, lee fechas <code>AAAAMMDD</code>, separa cobros vs. deducciones/cancelaciones mediante <code>INDICADOR</code> y liquida <code>CRC</code> y <code>USD</code> por separado.</li>
+      <li><strong>Conciliación de Comisiones INS:</strong> Agrupa por <code>(Póliza, Moneda)</code> sobre <code>PAGO_REINT</code>, lee fechas <code>AAAAMMDD</code>, separa cobros vs. deducciones/cancelaciones mediante <code>INDICADOR</code> y liquida <code>CRC</code> y <code>USD</code> por separado.</li>
       <li><strong>Deducción:</strong> Las pólizas con forma de pago <code>Deducción</code> nunca se cancelan automáticamente; solo por criterio del usuario y permanecen inactivas en históricos.</li>
     </ul>
     <div class="text-right pt-2"><button data-act="cerrar-modal" class="px-4 py-2 rounded-xl bg-emerald-700 text-white font-extrabold">Entendido</button></div>

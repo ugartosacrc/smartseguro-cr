@@ -358,7 +358,7 @@ VISTAS.capturas = () => {
   // v4.3: botón propio en lugar del control nativo («Elegir archivos / Ningún archivo…» se salía de la tarjeta).
   const file = (k, ac, multi) => `<label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-700 text-white text-xs font-extrabold cursor-pointer max-w-full"><input type="file" data-file="${k}" accept="${ac}" ${multi ? 'multiple' : ''} class="hidden">📂 ${multi ? 'Elegir archivo(s)' : 'Elegir archivo'}</label>`;
   return `<div class="space-y-4">
-    ${cabecera('Capturas Externas y Pre-Verificación', 'Canales de captura. Los pagos de otras aseguradoras se registran a mano (fecha, número de recibo y monto) desde la póliza: 💳 Registrar pago.', btnAyuda('capturas'))}
+    ${cabecera('Capturas Externas y Pre-Verificación', 'Canales de captura. Los pagos de otras aseguradoras se registran a mano (fecha, número de recibo y monto) desde la póliza: 💳 Registrar pago.', `${btnAyuda('capturas')}<button data-act="auditar-carga" ${ocupado('auditoria') ? 'disabled' : ''} class="px-3 py-2 rounded-xl bg-slate-800 text-white text-xs font-extrabold disabled:opacity-50">🔎 Auditar la base</button>`)}
     <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
       ${card('1. 📥 Vencimientos Daños (.xlsx)', 'Reparto automático en pólizas existentes • Nuevas al intermediario destino.', file('vencimientos', '.xlsx,.xls', true))}
       ${card('2. 👷 Vencimientos RT (.xlsx)', 'Permite varios archivos • Riesgos del Trabajo 7 dígitos.', file('vencimientos', '.xlsx,.xls', true))}

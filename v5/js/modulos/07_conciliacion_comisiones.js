@@ -107,7 +107,7 @@ VISTAS.conciliacion_comisiones = () => {
   const cc = ui.concCom;
   if (!cc) {
     return `<div class="space-y-4">
-      ${cabecera('Conciliación de Reporte de Comisiones de la Aseguradora (Fase 5)', 'Agrupa por (N° Póliza, Moneda) sobre PAGO_REINT, interpreta fechas AAAAMMDD e INDICADOR (cobros vs. deducciones/cancelaciones) manteniendo CRC y USD separados.', btnAyuda('conciliacion'))}
+      ${cabecera('Conciliación de Comisiones de la Aseguradora', 'Agrupa por (N° Póliza, Moneda) sobre PAGO_REINT, interpreta fechas AAAAMMDD e INDICADOR (cobros vs. deducciones/cancelaciones) manteniendo CRC y USD separados.', btnAyuda('conciliacion'))}
       <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
         <p class="text-sm text-slate-600">Carga uno o varios reportes quincenales de comisiones del INS (<code>COMISIONES I Q</code> / <code>II Q .xlsx</code>) para iniciar el cruce.</p>
         <input type="file" multiple data-file="comisiones-ins" accept=".xlsx,.xls" class="text-xs">
@@ -149,7 +149,7 @@ VISTAS.conciliacion_comisiones = () => {
   const pg = paginar('conc-com', filtrados, 50);
 
   return `<div class="space-y-4">
-    ${cabecera('Conciliación de Comisiones de la Aseguradora (Fase 5 — Motor Extensible)', `${escapeHtml(cc.archivo)} • Agrupado por póliza y moneda (CRC / USD separados) • Pagos del sistema: ${escapeHtml(cc.periodo || '')}`,
+    ${cabecera('Conciliación de Comisiones de la Aseguradora', `${escapeHtml(cc.archivo)} • Agrupado por póliza y moneda (CRC / USD separados) • Pagos del sistema: ${escapeHtml(cc.periodo || '')}`,
       `${buscador('ccQ', 'Buscar póliza o asegurado...')}<select data-in="ccMon" class="${SEL}"><option value="TODAS">CRC y USD</option><option value="CRC" ${ccMon === 'CRC' ? 'selected' : ''}>Solo CRC</option><option value="USD" ${ccMon === 'USD' ? 'selected' : ''}>Solo USD</option></select><input type="file" multiple data-file="comisiones-ins" accept=".xlsx,.xls" class="text-xs">`)}
     <div class="flex flex-wrap items-center gap-2"><button data-act="ccom-guardar" data-e="EN_REVISION" class="px-3.5 py-2 rounded-xl bg-slate-800 text-white text-xs font-extrabold">💾 Guardar borrador</button><button data-act="ccom-guardar" data-e="CERRADA" class="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold">🔒 Cerrar conciliación y marcar pagos conciliados</button><span class="text-[11px] text-slate-500">${cc.guardadaId ? `Guardada (${escapeHtml(cc.guardadaEstado || '')}).` : 'Aún no guardada en la base de datos.'} Cerrar exige que no queden registros pendientes.</span></div>
     ${(cc.avisos || []).length ? `<ul class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3 list-disc pl-7">${cc.avisos.slice(0, 8).map(a => `<li>${escapeHtml(a)}</li>`).join('')}${cc.avisos.length > 8 ? `<li>… y ${cc.avisos.length - 8} avisos más</li>` : ''}</ul>` : ''}
@@ -175,9 +175,10 @@ VISTAS.conciliacion_comisiones = () => {
     ${(() => { const pp = cc.items.filter(x => x.escenario === 'DEDUCCION_PROPUESTA'), pend = pp.filter(x => x.estadoResolucion === 'PENDIENTE'); return pp.length ? `<div class="bg-cyan-50 border border-cyan-300 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-cyan-900"><div><strong>🧾 ${pp.length} propuesta(s) de pago por deducción</strong> — ${pp.filter(x => x.estadoResolucion === 'CONFIRMADO').length} confirmadas, ${pp.filter(x => x.estadoResolucion === 'DESCARTADO').length} descartadas, ${pend.length} pendientes. Se registran recién al cerrar la conciliación.</div>${pend.length ? `<div class="flex gap-2"><button data-act="ccom-confirmar-todas" class="px-3 py-2 rounded-xl bg-cyan-800 text-white font-extrabold">✓ Confirmar las ${pend.length} pendientes</button><button data-act="ccom-descartar-todas" class="px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 font-extrabold">Descartar pendientes</button></div>` : ''}</div>` : ''; })()}
     <div class="flex flex-wrap gap-1.5">${tabs.map(([id, lbl]) => `<button data-act="ccom-tab" data-t="${id}" class="px-3 py-1.5 rounded-xl text-xs font-extrabold ${sub === id ? 'bg-[#0b2545] text-white' : 'bg-white border border-slate-200 text-slate-700'}">${lbl}</button>`).join('')}</div>
 
+    ${ccBarraMasiva(filtrados)}
     <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto tabla-scroll">
       <table class="w-full text-left text-xs">
-        ${thSort('ccom', [{ k: 'poliza', l: 'Póliza / Moneda' }, { k: 'asegurado', l: 'Asegurado / Intermediario' }, { k: 'ind', l: 'Indicador / Fecha' }, { k: 'ins', l: 'INS PAGO_REINT', right: true }, { k: 'sis', l: 'Sistema Bruta', right: true }, { k: 'dif', l: 'Diferencia', right: true }, { k: 'diag', l: 'Diagnóstico' }, '>Revisión Usuario'])}
+        ${thSort('ccom', [ccCasillaTodos(filtrados), { k: 'poliza', l: 'Póliza / Moneda' }, { k: 'asegurado', l: 'Asegurado / Intermediario' }, { k: 'ind', l: 'Indicador / Fecha' }, { k: 'ins', l: 'INS PAGO_REINT', right: true }, { k: 'sis', l: 'Sistema Bruta', right: true }, { k: 'dif', l: 'Diferencia', right: true }, { k: 'diag', l: 'Diagnóstico' }, '>Revisión Usuario'])}
         <tbody class="divide-y divide-slate-100">
           ${pg.filas.length ? pg.filas.map(it => {
             const pol = it.poliza;
@@ -202,6 +203,7 @@ VISTAS.conciliacion_comisiones = () => {
               accion = `<button data-act="ccom-reclamo" data-k="${escapeHtml(it.key)}" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-bold">📋 Reclamar INS</button>`;
             }
             return `<tr class="hover:bg-slate-50">
+              <td class="px-3 py-2.5">${ccCasilla(it)}</td>
               <td class="px-3 py-2.5 font-mono font-bold">${escapeHtml(it.numeroPoliza)} <span class="px-1.5 py-0.5 rounded bg-slate-100 text-[10px]">${it.moneda}</span><div class="font-sans font-normal text-[10px] text-slate-500">${it.lineas.length} línea(s) agrupadas</div></td>
               <td class="px-3 py-2.5"><div class="font-bold">${escapeHtml(cliNom || '—')}</div><div class="text-[10px] text-slate-500">${escapeHtml(intNom)}</div></td>
               <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded bg-slate-100 text-[10px] font-bold">${escapeHtml(it.indicadorTexto || '—')}</span><div class="font-mono text-[10px] text-slate-500 mt-0.5">${fmtFecha(it.fechaMovimiento)}</div></td>
@@ -211,7 +213,7 @@ VISTAS.conciliacion_comisiones = () => {
               <td class="px-3 py-2.5 text-[11px] text-slate-700">${escapeHtml(it.nota)}${it.escenario === 'FALTA_REPORTE_ASEG' && it.fechaMovimiento ? ` <strong class="text-amber-700">(${diffDaysISO(it.fechaMovimiento, getTodayISO())} días)</strong>` : ''}</td>
               <td class="px-3 py-2.5 text-right whitespace-nowrap">${accion}</td>
             </tr>`;
-          }).join('') : '<tr><td colspan="8" class="px-4 py-8 text-center text-slate-400">Sin registros en esta bandeja.</td></tr>'}
+          }).join('') : '<tr><td colspan="9" class="px-4 py-8 text-center text-slate-400">Sin registros en esta bandeja.</td></tr>'}
         </tbody>
       </table>${pg.nav}
     </div>
