@@ -332,7 +332,8 @@ async function aplicarImportacion(plan, ownerIdDestino) {
     ...repartirTelefonos(c.telefono, null), fecha_nacimiento: null, verificado: false, identidad_verificada: false, contacto_verificado: false,
     identificacion_archivo: c.idArchivo ? [c.idArchivo] : [],
     // v4.6.0: la dirección del archivo se guarda como texto; provincia, cantón y distrito los completa el usuario (opcionales).
-    ...(String(c.direccion || '').trim() ? { direccion_detalle: String(c.direccion).trim(), direccion_revisar: true } : {})
+    // v5.0.0-a12: las dos columnas van siempre (en una carga por bloques, una fila sin dirección dejaba direccion_revisar en null).
+    direccion_detalle: String(c.direccion || '').trim() || null, direccion_revisar: !!String(c.direccion || '').trim()
   }));
   if (nuevosClientes.length) await upsertChunks('clientes', nuevosClientes, 'owner_id,cedula');
   nuevosClientes.forEach(c => { if (!S.clientes.some(x => x.owner_id === c.owner_id && x.cedula === c.cedula)) S.clientes.push(c); });
