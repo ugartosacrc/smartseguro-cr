@@ -46,7 +46,7 @@ VISTAS.vencimientos = () => {
 
     <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto tabla-scroll">
       <table class="w-full text-left text-xs">
-        ${thSort('venc', [{ k: 'poliza', l: 'Aseguradora / Póliza' }, { k: 'cliente', l: 'Asegurado / Cédula' }, { k: 'venc', l: 'Vencimiento / Último Día Pago' }, { k: 'estatus', l: 'Estatus / Revisión Reporte' }, { k: 'monto', l: 'Monto', right: true }, '>Acciones'])}
+        ${thSort('venc', [{ k: 'poliza', l: 'Aseguradora / Póliza' }, { k: 'cliente', l: 'Asegurado / Cédula' }, { k: 'venc', l: 'Vencimiento / Último Día Pago' }, { k: 'estatus', l: 'Estatus / Revisión Reporte' }, { k: 'monto', l: 'Monto', right: true }, '>Recibo / verificación', '>Acciones'])}
         <tbody class="divide-y divide-slate-100">
           ${pg.filas.length ? pg.filas.map(({ p, life }) => {
             const c = clienteDe(p), av = asegVisual(p.aseguradora_id);
@@ -57,9 +57,10 @@ VISTAS.vencimientos = () => {
               <td class="px-4 py-3 font-mono"><div>Vence: <strong>${fmtFecha(p.fecha_vencimiento)}</strong></div><div class="text-[11px] text-slate-500">Último día pago: ${fmtFecha(p.fecha_limite_pago || addBusinessDaysISO(p.fecha_vencimiento, 10))}</div></td>
               <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${BADGE[life.code]}">${life.estatus}</span>${fueraDeReporte ? `<div class="mt-1"><span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-900 border border-rose-300">⚠️ No está en la lista de vencimientos — Revisar</span></div>` : ''}</td>
               <td class="px-4 py-3 text-right tabular-nums"><div class="font-extrabold text-slate-900">${fmtMonto(p.prima_total, p.moneda)}</div>${p.moneda === 'USD' ? `<span class="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-cyan-50 border border-cyan-200 text-[10px] font-bold text-cyan-900">${fmtMonto(p.prima_total * tcv, 'CRC')}</span>` : ''}</td>
+              <td class="px-4 py-3 text-right text-[11px]">${celdaReciboActual(p)}</td>
               <td class="px-4 py-3 text-right whitespace-nowrap"><button data-act="cobro" data-id="${p.id}" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold">💳 Registrar pago</button></td>
             </tr>`;
-          }).join('') : '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">No hay pólizas en este filtro.</td></tr>'}
+          }).join('') : '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">No hay pólizas en este filtro.</td></tr>'}
         </tbody>
       </table>${pg.nav}
     </div>

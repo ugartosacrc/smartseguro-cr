@@ -139,6 +139,7 @@ VISTAS.conciliacion = () => {
 
   return `<div class="space-y-4">
     ${cabecera('Conciliación de Pagos del Asegurado (prima) — Cajero Virtual', 'Libro acumulativo: cada pago del cajero queda guardado, se liga a su recibo y se reintenta solo hasta resolverse.', `${filtros}${acciones}`)}
+    ${avisoFiltroAgente()}
     <div class="grid grid-cols-2 lg:grid-cols-6 gap-2.5">${Object.entries(CAJ_TABS).map(([k, [l]]) => `<button data-act="caj-tab" data-t="${k}" class="p-3 rounded-xl border text-left transition ${tab === k ? 'border-emerald-600 bg-emerald-50 shadow-sm' : 'border-slate-200 bg-white hover:bg-slate-50'}"><div class="text-xl font-black tabular-nums">${cargaOk ? conteo[k] : '…'}</div><div class="text-[11px] font-bold text-slate-700">${l}</div></button>`).join('')}</div>
     <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto tabla-scroll">${cuerpo}</div></div>`;
 };
@@ -158,8 +159,7 @@ function cajTablaLineas(lista, tab) {
     <tbody class="divide-y divide-slate-100">${pg.filas.length ? pg.filas.map(l => {
       const rec = l.recibo_desde ? `<div class="text-[10px] text-slate-500">Recibo: ${fmtFecha(l.recibo_desde)} – ${fmtFecha(l.recibo_hasta)}</div>` : '';
       const puede = (l.estado === 'REVISAR' || l.estado === 'VARIAS_POLIZAS' || l.estado === 'SIN_POLIZA' || l.estado === 'SIN_RECIBO');
-      const acc = l.estado === 'VARIAS_POLIZAS' ? '<span class="text-[10px] text-slate-500">Reparto por póliza: pendiente de la revisión de diseño</span>'
-        : puede ? `<button data-act="caj-ligar" data-id="${l.id}" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold">🔧 Ligar a mano</button>` : '';
+      const acc = cajAccionReparto(l) || (puede ? `<button data-act="caj-ligar" data-id="${l.id}" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold">🔧 Ligar a mano</button>` : '');
       return `<tr class="hover:bg-slate-50">
         <td class="px-3 py-2">${puedeSel ? `<input type="checkbox" data-act="caj-sel" data-id="${l.id}" ${c.sel.has(l.id) ? 'checked' : ''}>` : ''}</td>
         <td class="px-3 py-2 font-mono text-[11px] font-bold">${escapeHtml(l.recibo_cajero)}<div class="font-normal text-slate-500">${escapeHtml(l.identificacion || '')}</div></td>

@@ -182,6 +182,31 @@ function comFiltrar(lista, campoBusq) {
     && (!qt || normalizeTextKey(campoBusq(x)).includes(qt)));
 }
 
+// v5.0.0-a16 — pendientes B y C de la Etapa 2
+const COM_AYUDA = {
+  DIFERENCIA: 'Recibos donde la comisión pagada por el INS no coincide con la esperada. Al aprobar, manda el monto del INS y el recibo queda con la comisión pagada (cuenta en la liquidación y en la insignia de verificación); al reclamar pasa a «Reclamo al INS»; al descartar no cuenta en la liquidación.',
+  POR_DEFINIR: 'La línea del producto no tiene % de comisión definido, así que no hay monto esperado. Al aprobar, manda el monto del INS; defina el % en Parámetros para que lo calcule solo la próxima vez.',
+  INFERIDO: 'El INS pagó la comisión de un recibo que no tiene el pago del asegurado registrado. Al aprobar, el recibo se marca como pagado (inferido) y queda verificado por la comisión; al descartar no cambia nada.',
+  APROBADO: 'Ya resueltas: cuentan en la liquidación del intermediario y en la insignia de verificación del recibo.',
+  RECLAMO: 'Recibos marcados para reclamar la diferencia al INS. Siguen pendientes hasta aprobarse o descartarse y no suman en la liquidación.',
+  DESCARTADO: 'Excluidas de la conciliación: no cuentan en la liquidación ni en la verificación del recibo.',
+  FUERA: 'Líneas del INS cuya póliza o recibo no está en la cartera. Quedan guardadas y se ligan solas cuando se cargue la póliza o el vencimiento.',
+  REBAJOS: 'Rebajos (D) sin línea de cobro: se descuentan de la póliza en la liquidación de la quincena.',
+  ESPERADAS: 'Recibos pagados por el asegurado cuya comisión aún no aparece en un reporte del INS cargado.',
+  LIQUIDACION: 'Solo cuenta lo aprobado: comisión bruta − rebajos, menos el % de administración del intermediario.'
+};
+// Quincena abierta: «Aprobado a hoy» (neto aprobado: pagado − rebajos); el total oficial del INS llega al cerrar.
+function comAprobadoHoy(conc, mon) {
+  const l = (ui.comis.band || []).filter(g => g.conciliacion_id === conc.id && g.estado_resolucion === 'APROBADO' && g.moneda === mon);
+  return { bruto: roundMoney(l.reduce((a, g) => a + Number(g.pagado_acumulado || 0), 0)), rebajos: roundMoney(l.reduce((a, g) => a + Number(g.rebajos || 0), 0)), n: l.length };
+}
+function comTarjetaPagado(conc, mon) {
+  const k = mon.toLowerCase();
+  if (conc.estado === 'CERRADA') return `<div class="text-[10px] font-bold uppercase text-slate-500">Pagado por el INS (${mon})</div><div class="font-black tabular-nums">${fmtMonto(conc['total_neto_' + k] || 0, mon)}</div><div class="text-slate-500">bruto ${fmtMonto(conc['total_bruto_' + k], mon)} − deducciones ${fmtMonto(conc['total_deducciones_' + k], mon)}</div>`;
+  const a = comAprobadoHoy(conc, mon);
+  return `<div class="text-[10px] font-bold uppercase text-slate-500">Aprobado a hoy (${mon})</div><div class="font-black tabular-nums">${fmtMonto(roundMoney(a.bruto - a.rebajos), mon)}</div><div class="text-slate-500">${a.n} recibo(s) • el total oficial del INS llega al cerrar la quincena</div>`;
+}
+
 VISTAS.conciliacion_comisiones = () => {
   const c = ui.comis;
   if ((!c.cargado || c.sociedad !== S.sociedadId) && !c.cargando && S.sociedadId) { c.cargando = true; setTimeout(cargarComisiones, 0); }
@@ -212,14 +237,15 @@ VISTAS.conciliacion_comisiones = () => {
 
   const resumen = conc ? `<div class="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-xs">
     <div class="p-3 rounded-xl bg-white border border-slate-200"><div class="text-[10px] font-bold uppercase text-slate-500">Quincena</div><div class="font-black">${comQuincenaTxt(conc)} • ${conc.estado === 'CERRADA' ? '🔒 cerrada' : 'en revisión'}</div><div class="text-slate-500">${conc.lineas || 0} líneas • ${escapeHtml(conc.archivo_nombre || '')}</div></div>
-    <div class="p-3 rounded-xl bg-white border border-slate-200"><div class="text-[10px] font-bold uppercase text-slate-500">Pagado por el INS (CRC)</div><div class="font-black tabular-nums">${fmtMonto(conc.total_neto_crc || 0, 'CRC')}</div><div class="text-slate-500">${conc.estado === 'CERRADA' ? `bruto ${fmtMonto(conc.total_bruto_crc, 'CRC')} − deducciones ${fmtMonto(conc.total_deducciones_crc, 'CRC')}` : 'se calcula al cerrar'}</div></div>
-    <div class="p-3 rounded-xl bg-white border border-slate-200"><div class="text-[10px] font-bold uppercase text-slate-500">Pagado por el INS (USD)</div><div class="font-black tabular-nums">${fmtMonto(conc.total_neto_usd || 0, 'USD')}</div><div class="text-slate-500">${conc.estado === 'CERRADA' ? `bruto ${fmtMonto(conc.total_bruto_usd, 'USD')} − deducciones ${fmtMonto(conc.total_deducciones_usd, 'USD')}` : 'se calcula al cerrar'}</div></div>
-    <div class="p-3 rounded-xl bg-white border border-slate-200"><div class="text-[10px] font-bold uppercase text-slate-500">Pendientes de resolver</div><div class="font-black tabular-nums">${(c.band || []).filter(g => g.conciliacion_id === conc.id && g.estado_resolucion === 'PENDIENTE').length}</div><div class="text-slate-500">${conc.estado === 'EN_REVISION' ? 'para poder cerrar la quincena' : 'quincena cerrada'}</div></div></div>` : '';
+    <div class="p-3 rounded-xl bg-white border border-slate-200">${comTarjetaPagado(conc, 'CRC')}</div>
+    <div class="p-3 rounded-xl bg-white border border-slate-200">${comTarjetaPagado(conc, 'USD')}</div>
+    <div class="p-3 rounded-xl bg-white border border-slate-200"><div class="text-[10px] font-bold uppercase text-slate-500">Pendientes de resolver</div><div class="font-black tabular-nums" title="Diferencias + % por definir + Pagos inferidos, con los filtros de esta pantalla">${porTab.DIFERENCIA.length + porTab.POR_DEFINIR.length + porTab.INFERIDO.length}</div><div class="text-slate-500">${conc.estado === 'EN_REVISION' ? 'para poder cerrar la quincena' : 'quincena cerrada'}</div></div></div>` : '';
 
   return `<div class="space-y-4">
     ${cabecera('Conciliación de Pagos de la Aseguradora (comisión) — INS', 'Cada quincena queda guardada, se liga a los recibos y se compara la comisión esperada contra la pagada por el INS.', `${filtros}${acciones}`)}
-    ${resumen}
+    ${avisoFiltroAgente()}${resumen}
     <div class="grid grid-cols-2 lg:grid-cols-5 gap-2.5">${Object.entries(COM_TABS).map(([k, [l]]) => `<button data-act="com-tab" data-t="${k}" class="p-3 rounded-xl border text-left transition ${tab === k ? 'border-emerald-600 bg-emerald-50 shadow-sm' : 'border-slate-200 bg-white hover:bg-slate-50'}"><div class="text-xl font-black tabular-nums">${cargaOk ? porTab[k].length : '…'}</div><div class="text-[11px] font-bold text-slate-700">${l}</div></button>`).join('')}</div>
+    <div class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700">ℹ️ <strong>${escapeHtml(COM_TABS[tab][0])}:</strong> ${escapeHtml(COM_AYUDA[tab] || '')}</div>
     <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto tabla-scroll">${cuerpo}</div></div>`;
 };
 
