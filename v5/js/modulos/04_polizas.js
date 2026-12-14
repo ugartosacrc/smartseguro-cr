@@ -124,6 +124,7 @@ function modalFichaPoliza(p) {
       <div class="text-[11px] text-slate-500">El detalle de cada cambio está en Parámetros → Bitácora de actividad.</div>`;
   const botones = `<div class="flex flex-wrap justify-end gap-2">
         ${!p.verificado ? `<button data-act="pol-verificar" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold">✓ Verificar</button>` : (puedeDesbloquearPoliza(p) ? `<button data-act="pol-desbloquear" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold">🔓 Desbloquear</button>` : '')}
+        ${esAdmin() ? `<button data-act="pol-reasignar" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-slate-700 hover:bg-slate-800 text-white font-extrabold">🧭 ${p.owner_id ? 'Reasignar' : 'Asignar'} intermediario</button>` : ''}
         <button data-act="pol-ceder" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold">↔ Ceder a otro asegurado</button>
         <button data-act="cobro" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-cyan-800 hover:bg-cyan-900 text-white font-extrabold">💳 Registrar pago</button>
         <button data-act="pol-editar" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold">✏️ Editar</button>

@@ -172,11 +172,23 @@ ARCHIVOS.vencimientos = async files => {
     if (repetidos.has(hash)) { todosAvisos.unshift(`${file.name}: es idéntico a otro archivo elegido. Se omitió para no repetirlo.`); continue; }
     repetidos.add(hash);
     const wb = await leerLibro(file); let tipoArch = null; const filasArchivo = [];
+    // v5.0.0-a18: un libro con varias hojas del mismo tipo (p. ej. el original y una hoja filtrada a mano) duplicaba filas.
+    // Por tipo (Daños / RT) se lee solo la hoja con más filas y se avisa de las omitidas.
+    const hojas = [];
     for (const sh of wb.SheetNames) {
       const { nombre, filas } = leerHojaFilas(wb, sh);
       if (!filas.length) continue;
       const tipo = detectarTipoReporteVencimientos(filas);
       if (!tipo) { todosAvisos.push(`${file.name} [${nombre}]: formato no reconocido (debe ser Daños o RT).`); continue; }
+      hojas.push({ nombre, filas, tipo });
+    }
+    const elegidas = [];
+    for (const t of [...new Set(hojas.map(h => h.tipo))]) {
+      const delTipo = hojas.filter(h => h.tipo === t).sort((a, b) => b.filas.length - a.filas.length);
+      elegidas.push(delTipo[0]);
+      delTipo.slice(1).forEach(h => todosAvisos.unshift(`${file.name}: la hoja «${h.nombre}» (${h.filas.length} filas) NO se leyó: ya se leyó «${delTipo[0].nombre}» (${delTipo[0].filas.length} filas) del mismo tipo. Así no se duplican las líneas.`));
+    }
+    for (const { nombre, filas, tipo } of elegidas) {
       const r = tipo === 'RT' ? parseVencimientosRT(filas, nombre) : parseVencimientosDanos(filas);
       nombres.push(`${file.name} (${tipo})`);
       r.filas.forEach(f => { f._hash = hash; });
