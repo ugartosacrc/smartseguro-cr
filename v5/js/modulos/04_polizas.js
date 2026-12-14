@@ -129,7 +129,7 @@ function modalFichaPoliza(p) {
         <button data-act="cobro" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-cyan-800 hover:bg-cyan-900 text-white font-extrabold">💳 Registrar pago</button>
         <button data-act="pol-editar" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold">✏️ Editar</button>
         <button data-act="pol-cancelar" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-amber-100 text-amber-950 font-bold">${p.cancelada_manual ? '↩ Reactivar póliza' : '⛔ Cancelar póliza…'}</button>
-        <button data-act="pol-borrar" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold">🗑️ Borrar sin pagos</button>
+        ${esAdmin() ? `<button data-act="pol-borrar" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold">🗑️ Borrar sin pagos</button>` : ''}
       </div>`;
   const TABS = [['resumen', 'Resumen'], ['recibos', 'Recibos y pagos'], ['emision', 'Emisión y coberturas'], ['asegurado', 'Asegurado'], ['historial', 'Historial']];
   const cuerpo = tab === 'recibos' ? `${bloqueRecibosVerif(p)}${pagosHtml}`
@@ -210,9 +210,10 @@ FORMS['pol-estado'] = fd => conTarea('pol-estado', async () => {
 });
 ACC['pol-borrar'] = el => {
   const p = S.polizas.find(x => x.id === el.dataset.id); if (!p) return;
-  abrirModal('Confirmar eliminación de póliza', `<div class="space-y-4 text-xs"><p>¿Eliminar de Supabase la póliza <strong class="font-mono">${escapeHtml(p.numero_poliza)}</strong>? (Solo permitido si nunca tuvo pagos; las pólizas canceladas con historial deben mantenerse inactivas en históricos).</p><div class="flex justify-end gap-2"><button data-act="cerrar-modal" class="px-4 py-2 rounded-xl border border-slate-300 font-semibold">Salir sin cambios</button><button data-act="pol-borrar-ok" data-id="${p.id}" class="px-4 py-2 rounded-xl bg-rose-600 text-white font-extrabold">🗑️ Sí, eliminar</button></div></div>`, 'max-w-md');
+  if (!esAdmin()) { toast('Solo el administrador borra pólizas. Use «Cancelar póliza» para dejarla inactiva.', 'error'); return; }
+  abrirModal('Confirmar eliminación de póliza', `<form data-form="pol-borrar" class="space-y-4 text-xs"><input type="hidden" name="id" value="${p.id}"><p>¿Eliminar de Supabase la póliza <strong class="font-mono">${escapeHtml(p.numero_poliza)}</strong>? Solo se permite si nunca tuvo pagos ni aparece en el cajero o en comisiones; si los tuvo, márquela como cancelada. Queda copia completa en la bitácora.</p><div><label class="block text-xs font-bold text-slate-700 mb-1">Motivo del borrado *</label><textarea name="motivo" required minlength="5" rows="2" class="${INPUT}"></textarea></div><div class="flex justify-end gap-2"><button type="button" data-act="cerrar-modal" class="px-4 py-2 rounded-xl border border-slate-300 font-semibold">Salir sin cambios</button><button type="submit" class="px-4 py-2 rounded-xl bg-rose-600 text-white font-extrabold">🗑️ Sí, eliminar</button></div></form>`, 'max-w-md');
 };
-ACC['pol-borrar-ok'] = el => conTarea('pol-del', async () => { await borrarPolizaBD(el.dataset.id); cerrarModal(); toast('Póliza eliminada.', 'info'); });
+FORMS['pol-borrar'] = fd => conTarea('pol-del', async () => { await borrarPolizaBD(fd.get('id'), fd.get('motivo')); cerrarModal(); toast('Póliza eliminada (copia en bitácora).', 'info'); render(); });
 
 function modalPoliza(p, v = {}) {
   const ins = S.cat.aseguradoras.find(a => esAseguradoraINS(a));
@@ -232,7 +233,7 @@ function modalPoliza(p, v = {}) {
    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3"><div><label class="block text-xs font-bold text-slate-700 mb-1">Compañía aseguradora *</label><select name="aseguradora_id" data-act-change="poliza-aseg" class="${INPUT}">${S.cat.aseguradoras.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(a => `<option value="${a.id}" ${a.id === asegId ? 'selected' : ''}>${mayusHtml(a.nombre)}</option>`).join('')}</select></div>
     ${campo('numero_poliza', isIns ? 'N° Póliza INS (16 car. / RT 7 díg.)' : 'Número de póliza', { req: true, val: val('numero_poliza'), extra: (p ? 'readonly' : '') + ' data-act-change="poliza-num"' })}
     ${campo('referencia', 'Referencia (placa, plano o bien asegurado)', { val: val('referencia') || '' })}</div>
-   <div class="grid grid-cols-2 gap-3">${campo('cedula', 'Cédula del asegurado', { req: true, val: v.cedula !== undefined ? v.cedula : cli.cedula || '' })}${esAdmin() ? selectCampo('owner_id', 'Intermediario propietario', ownerPorDefecto() || val('owner_id') ? ownerOpts : [['', '— Elija el intermediario —'], ...ownerOpts], val('owner_id') || ownerPorDefecto()) : `<input type="hidden" name="owner_id" value="${ownerPorDefecto()}">`}</div>
+   <div class="grid grid-cols-2 gap-3">${campo('cedula', 'Cédula del asegurado', { req: true, val: v.cedula !== undefined ? v.cedula : cli.cedula || '' })}${p ? `<div><label class="block text-xs font-bold text-slate-700 mb-1">Intermediario propietario 🔒</label><input readonly value="${escapeHtml(p.owner_id ? ownerNombre(p.owner_id) : 'SIN ASIGNAR')}" class="${INPUT} bg-slate-100"><p class="text-[11px] text-slate-500 mt-1">Se cambia con «Asignar / Reasignar intermediario» en la ficha (queda en bitácora y se puede deshacer).</p></div>` : esAdmin() ? selectCampo('owner_id', 'Intermediario propietario', ownerPorDefecto() || val('owner_id') ? ownerOpts : [['', '— Elija el intermediario —'], ...ownerOpts], val('owner_id') || ownerPorDefecto()) : `<input type="hidden" name="owner_id" value="${ownerPorDefecto()}">`}</div>
    ${p && p.verificado
      ? `<div><label class="block text-xs font-bold text-slate-700 mb-1">Producto 🔒 (póliza verificada)</label><input readonly value="${escapeHtml(lineaNombre(p.linea_id))}" class="${INPUT} bg-slate-100"><input type="hidden" name="linea_id" value="${p.linea_id || ''}"><p class="text-[11px] text-slate-500 mt-1">Para cambiar el producto, desbloquea primero la póliza desde su ficha.</p></div>`
      : selectCampo('linea_id', 'Producto / Línea SUGESE (tarifa de comisión)', [['', '— Sin producto —']].concat(lineas.map(l => [l.id, `${l.ramo} — ${l.nombre}${l.symb ? ' [' + l.symb + ']' : ''}`])), val('linea_id') || '', false)}${p && p.verificado ? '' : avisoLin}
@@ -258,12 +259,16 @@ ACC['pol-editar'] = el => modalPoliza(S.polizas.find(p => p.id === el.dataset.id
 CAMBIOS['poliza-num'] = el => { const fd = Object.fromEntries(new FormData(el.form)); const p = fd.id ? S.polizas.find(x => x.id === fd.id) : null; modalPoliza(p, { ...fd, numero_poliza: String(fd.numero_poliza || '').trim().toUpperCase() }); };
 CAMBIOS['poliza-aseg'] = el => { const fd = Object.fromEntries(new FormData(el.form)); const p = fd.id ? S.polizas.find(x => x.id === fd.id) : null; modalPoliza(p, { ...fd, linea_id: '' }); };
 FORMS.poliza = fd => conTarea('poliza', async () => {
-  const owner = fd.get('owner_id'); const dueno = S.cat.perfiles.find(x => x.id === owner); if (!dueno) throw new Error('Elige el intermediario propietario.');
-  const ced = sanitizeCedula(fd.get('cedula')); let cli = S.clientes.find(c => c.owner_id === owner && c.cedula === ced);
+  // a19 (v3.31): el dueño de una póliza existente no se cambia desde este formulario; se usa Asignar / Reasignar.
+  const polPrevia = fd.get('id') ? S.polizas.find(x => x.id === fd.get('id')) : null;
+  const owner = polPrevia ? (polPrevia.owner_id || null) : fd.get('owner_id'); const dueno = owner ? S.cat.perfiles.find(x => x.id === owner) : null;
+  if (!polPrevia && !dueno) throw new Error('Elige el intermediario propietario.');
+  const socPol = polPrevia ? polPrevia.sociedad_id : dueno.sociedad_id, nomDueno = dueno ? dueno.nombre : 'SIN ASIGNAR';
+  const ced = sanitizeCedula(fd.get('cedula')); let cli = S.clientes.find(c => (c.owner_id || null) === owner && c.cedula === ced);
   // v4.6.2: desde «Fuera de cartera» el asegurado se crea con el nombre del reporte (solo administradores).
   const nomRep = String(fd.get('cli_nombre') || '').trim();
-  if (!cli && nomRep && esAdmin()) cli = await guardarCliente({ sociedad_id: dueno.sociedad_id, owner_id: owner, cedula: ced, nombre: nomRep, verificado: false });
-  if (!cli) throw new Error('No existe un asegurado con esa cédula en la cartera de ' + dueno.nombre + '. Créalo primero en Asegurados.');
+  if (!cli && nomRep && esAdmin()) cli = await guardarCliente({ sociedad_id: socPol, owner_id: owner, cedula: ced, nombre: nomRep, verificado: false });
+  if (!cli) throw new Error('No existe un asegurado con esa cédula en la cartera de ' + nomDueno + '. Créalo primero en Asegurados.');
   const aseg = S.cat.aseguradoras.find(a => a.id === fd.get('aseguradora_id')), lin = S.cat.lineas.find(l => l.id === fd.get('linea_id')), num = String(fd.get('numero_poliza')).trim().toUpperCase();
   if (aseg && esAseguradoraINS(aseg)) { const rt = lin && lin.symb === 'RT'; if (rt ? !/^\d{7}$/.test(num) : num.length !== 16) throw new Error(rt ? 'La póliza RT del INS debe tener 7 dígitos.' : 'La póliza INS de Daños debe tener 16 caracteres.'); }
   const venc = fd.get('fecha_vencimiento');
@@ -280,7 +285,7 @@ FORMS.poliza = fd => conTarea('poliza', async () => {
     datosRt = { ...(datosRt || {}), modalidad: fd.get('rt_modalidad') || null, codigo_actividad: String(fd.get('rt_codigo_actividad') || '').trim() || null, prima_anual_estimada: nv('rt_prima_anual_estimada'), montoAsegurado: nv('rt_montoAsegurado') || 0, tarifa: nv('rt_tarifa') || 0, periodo_corto: fd.get('rt_periodo_corto') === 'on', periodo_corto_manual: true };
   }
   await guardarPolizaManual({
-    id: fd.get('id') || undefined, sociedad_id: dueno.sociedad_id, owner_id: owner, cliente_id: cli.id,
+    id: fd.get('id') || undefined, sociedad_id: socPol, owner_id: owner, cliente_id: cli.id,
     aseguradora_id: aseg.id, linea_id: lin ? lin.id : null, ramo: lin ? lin.ramo : null,
     linea_provisional: (lin && fd.get('id') && (S.polizas.find(x => x.id === fd.get('id')) || {}).linea_id === lin.id) ? !!(S.polizas.find(x => x.id === fd.get('id')) || {}).linea_provisional : false,
     numero_poliza: num, mod_poliza: modPol, forma_pago: fd.get('forma_pago'), tipo_movimiento: fd.get('tipo_movimiento'),

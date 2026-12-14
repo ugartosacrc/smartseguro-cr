@@ -604,10 +604,12 @@ async function actualizarCliente(id, campos) {
   if (c) Object.assign(c, campos, (rows && rows[0]) ? rows[0] : {});
   rebuildIndexes();
 }
-async function borrarClienteBD(id) {
+async function borrarClienteBD(id, motivo) {
   const polsVinculadas = S.polizas.filter(p => p.cliente_id === id);
   if (polsVinculadas.length > 0) throw new Error(`No se puede borrar el asegurado porque tiene ${polsVinculadas.length} póliza(s) vinculada(s).`);
-  await q(sb.from('clientes').delete().eq('id', id));
+  // a19 (v3.31): solo ADMIN/SUPERADMIN, con motivo y copia en bitácora; la base valida todo.
+  const { error } = await sb.rpc('borrar_asegurado', { p_cliente: id, p_motivo: String(motivo || '').trim() });
+  if (error) throw new Error(errMsg(error));
   S.clientes = S.clientes.filter(x => x.id !== id);
   rebuildIndexes();
 }
@@ -624,15 +626,19 @@ async function actualizarPoliza(id, campos) {
   if (p) Object.assign(p, campos, (rows && rows[0]) ? rows[0] : {});
 }
 const puedeDesbloquearPoliza = p => !!p && (esSuper() || (rol() === 'ADMIN' && S.perfil.sociedad_id === p.sociedad_id) || (rol() === 'AGENTE' && p.owner_id === S.perfil.id));
-async function borrarPolizaBD(id) {
+async function borrarPolizaBD(id, motivo) {
   const tienePagos = S.pagos.some(p => p.poliza_id === id) || [...S.refsPoliza].some(k => k.startsWith(id + '|'));
   if (tienePagos) throw new Error('Las pólizas con historial de pagos no se borran; márcala como Cancelada (queda inactiva en históricos).');
-  await q(sb.from('polizas').delete().eq('id', id));
+  // a19 (v3.31): solo ADMIN/SUPERADMIN, con motivo, sin pagos ni cajero/comisiones; copia en bitácora.
+  const { error } = await sb.rpc('borrar_poliza', { p_poliza: id, p_motivo: String(motivo || '').trim() });
+  if (error) throw new Error(errMsg(error));
   S.polizas = S.polizas.filter(x => x.id !== id);
   if (ui.notifSel) ui.notifSel.delete(id);
 }
 async function limpiarDatosProduccionSociedad(socId) {
   if (!socId) throw new Error('Selecciona primero una sociedad activa.');
+  // a19 (v3.31): con datos reales, el borrado total de una sociedad ya no se ofrece desde la app (solo SQL Editor, con respaldo).
+  throw new Error('Por seguridad, «Limpiar datos de la sociedad» ya no se hace desde la app. Si de verdad hace falta, se ejecuta en el SQL Editor de Supabase con respaldo previo.');
   const { error } = await sb.rpc('limpiar_datos_sociedad', { p_sociedad_id: socId });
   if (error) throw new Error(errMsg(error));
   if (socId === S.sociedadId) {
