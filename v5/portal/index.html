@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Portal del asegurado — SmartSeguro CR</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen">
+<div class="max-w-2xl mx-auto p-4">
+  <header class="py-4 flex items-center justify-between">
+    <div><div class="text-lg font-black text-[#0b2545]">SmartSeguro CR</div><div class="text-xs text-slate-500">Portal del asegurado · solo consulta</div></div>
+    <button id="salir" class="hidden px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-bold">Salir</button>
+  </header>
+  <main id="app"></main>
+  <footer class="py-6 text-center text-[11px] text-slate-400">Tu información es confidencial. Este portal no permite hacer cambios ni pagos.</footer>
+</div>
+<script>
+const CFG = { url: 'https://uihsheavdujqdleypgeu.supabase.co', key: 'sb_publishable_jUAH1nu5Ed5fEMrCblFqLA_8YGULC4n' };
+const sb = window.supabase.createClient(CFG.url, CFG.key);
+const app = document.getElementById('app'), btnSalir = document.getElementById('salir');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fecha = iso => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : '—'; };
+const monto = (n, mon) => n == null ? '—' : (String(mon).toUpperCase().startsWith('USD') ? '$' : '₡') + Number(n).toLocaleString('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const card = h => `<div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 mb-4">${h}</div>`;
+const INPUT = 'w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white';
+const BTN = 'w-full py-2.5 rounded-xl bg-[#0b2545] hover:bg-slate-800 text-white font-extrabold text-sm';
+let correo = '';
+
+function pantallaCorreo(msg = '') {
+  btnSalir.classList.add('hidden');
+  app.innerHTML = card(`<h1 class="text-base font-extrabold mb-1">Ingresa a tu portal</h1>
+    <p class="text-xs text-slate-600 mb-3">Escribe el correo que tu intermediario registró para ti. Te enviaremos un código de un solo uso; no necesitas contraseña.</p>
+    ${msg ? `<div class="p-2.5 mb-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">${esc(msg)}</div>` : ''}
+    <form id="f1" class="space-y-3"><input name="correo" type="email" required autocomplete="email" placeholder="correo@ejemplo.com" class="${INPUT}"><button class="${BTN}">Enviar código</button></form>`);
+  document.getElementById('f1').onsubmit = async e => {
+    e.preventDefault(); correo = new FormData(e.target).get('correo').trim().toLowerCase();
+    const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Enviando…';
+    const { error } = await sb.auth.signInWithOtp({ email: correo, options: { shouldCreateUser: true } });
+    if (error) { pantallaCorreo('No se pudo enviar el código. Inténtalo de nuevo en unos minutos.'); return; }
+    pantallaCodigo();
+  };
+}
+function pantallaCodigo(msg = '') {
+  app.innerHTML = card(`<h1 class="text-base font-extrabold mb-1">Revisa tu correo</h1>
+    <p class="text-xs text-slate-600 mb-3">Si <strong>${esc(correo)}</strong> tiene acceso al portal, recibirás un código. Escríbelo aquí (revisa también la carpeta de correo no deseado).</p>
+    ${msg ? `<div class="p-2.5 mb-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800">${esc(msg)}</div>` : ''}
+    <form id="f2" class="space-y-3"><input name="codigo" inputmode="numeric" maxlength="10" required autocomplete="one-time-code" class="${INPUT} text-center text-lg tracking-widest font-mono"><button class="${BTN}">Entrar</button>
+    <button type="button" id="otro" class="w-full text-xs text-slate-500 underline">Usar otro correo</button></form>`);
+  document.getElementById('otro').onclick = () => pantallaCorreo();
+  document.getElementById('f2').onsubmit = async e => {
+    e.preventDefault(); const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Verificando…';
+    const { error } = await sb.auth.verifyOtp({ email: correo, token: new FormData(e.target).get('codigo').trim(), type: 'email' });
+    if (error) { pantallaCodigo('Código incorrecto o vencido.'); return; }
+    cargar();
+  };
+}
+async function cargar() {
+  btnSalir.classList.remove('hidden');
+  app.innerHTML = card('<div class="text-sm text-slate-500 text-center">Cargando tu información…</div>');
+  const { data, error } = await sb.rpc('portal_mis_datos');
+  if (error) { app.innerHTML = card(`<div class="text-sm font-bold text-rose-800">No se pudo cargar tu información. Inténtalo más tarde.</div>`); return; }
+  if (!data.habilitado) { app.innerHTML = card('<h1 class="text-base font-extrabold mb-1">Portal no disponible todavía</h1><p class="text-xs text-slate-600">Tu intermediario te avisará cuando esté habilitado.</p>'); return; }
+  if (!data.acceso) { app.innerHTML = card('<h1 class="text-base font-extrabold mb-1">No encontramos una invitación activa para este correo</h1><p class="text-xs text-slate-600">Pide a tu intermediario que registre tu correo en el portal. El acceso es solo para asegurados con pólizas vigentes.</p>'); return; }
+  app.innerHTML = data.asegurados.map(a => a.sin_productos_vigentes
+    ? card(`<h2 class="font-extrabold">${esc(a.asegurado)}</h2><p class="text-xs text-slate-600 mt-1">Ya no tienes pólizas vigentes con este intermediario.</p>`)
+    : bloque(a)).join('');
+}
+function bloque(a) {
+  const i = a.intermediario;
+  const tel = i && i.telefono ? String(i.telefono).replace(/[^\d+]/g, '') : '';
+  const contacto = i ? `<div class="text-xs text-slate-600 mt-2">Tu intermediario: <strong>${esc(i.nombre)}</strong>${tel ? ` · <a class="underline" href="tel:${esc(tel)}">${esc(i.telefono)}</a>` : ''}${i.correo ? ` · <a class="underline" href="mailto:${esc(i.correo)}">${esc(i.correo)}</a>` : ''}</div>` : '';
+  const pol = a.polizas.map(p => `<tr class="border-t border-slate-100"><td class="py-2 pr-2 font-mono text-[11px]">${esc(p.numero)}</td><td class="py-2 pr-2">${esc(p.ramo || '')}${p.referencia ? `<div class="text-[10px] text-slate-500">${esc(p.referencia)}</div>` : ''}</td><td class="py-2 text-right whitespace-nowrap text-[11px]">${fecha(p.desde)} – ${fecha(p.hasta)}</td></tr>`).join('');
+  const pen = a.pendientes.map(r => `<tr class="border-t border-slate-100"><td class="py-2 pr-2 font-mono text-[11px]">${esc(r.poliza)}</td><td class="py-2 pr-2">Cuota ${esc(r.cuota ?? '')}</td><td class="py-2 pr-2 text-right font-bold">${monto(r.monto, r.moneda)}</td><td class="py-2 text-right whitespace-nowrap text-[11px] ${r.fecha_limite && r.fecha_limite < a.hoy ? 'text-rose-700 font-bold' : ''}">hasta ${fecha(r.fecha_limite)}</td></tr>`).join('');
+  const pag = a.pagados.map(r => `<tr class="border-t border-slate-100"><td class="py-2 pr-2 font-mono text-[11px]">${esc(r.poliza)}</td><td class="py-2 pr-2">Cuota ${esc(r.cuota ?? '')}</td><td class="py-2 pr-2 text-right">${monto(r.monto, r.moneda)}</td><td class="py-2 text-right whitespace-nowrap text-[11px]">pagado ${fecha(r.fecha_pago)}</td></tr>`).join('');
+  return card(`<h2 class="text-base font-extrabold">${esc(a.asegurado)}</h2><div class="text-[11px] text-slate-500">${esc(a.cedula_parcial)} · ${esc(a.sociedad || '')}</div>${contacto}
+    <h3 class="mt-4 mb-1 text-xs font-extrabold uppercase text-slate-500">Mis pólizas vigentes</h3><table class="w-full text-xs">${pol}</table>
+    <h3 class="mt-4 mb-1 text-xs font-extrabold uppercase text-slate-500">Próximos pagos</h3>${pen ? `<table class="w-full text-xs">${pen}</table>` : '<p class="text-xs text-slate-500">No tienes pagos pendientes registrados.</p>'}
+    <h3 class="mt-4 mb-1 text-xs font-extrabold uppercase text-slate-500">Últimos pagos</h3>${pag ? `<table class="w-full text-xs">${pag}</table>` : '<p class="text-xs text-slate-500">Sin pagos recientes registrados.</p>'}
+    <p class="mt-4 text-[10px] text-slate-400">La información se actualiza con los reportes de la aseguradora; si algo no coincide, consulta a tu intermediario.</p>`);
+}
+btnSalir.onclick = async () => { await sb.auth.signOut(); pantallaCorreo(); };
+(async () => { const { data } = await sb.auth.getSession(); if (data.session) cargar(); else pantallaCorreo(); })();
+</script>
+</body>
+</html>

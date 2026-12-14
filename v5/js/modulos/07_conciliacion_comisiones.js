@@ -118,14 +118,28 @@ FORMS['com-periodo'] = async fd => {
   S.vista = 'conciliacion_comisiones';
   await conTarea('com-carga', async () => {
     const previas = await cargasPrevias(arch.map(a => a.hash));
+    // v5.0.0-a20: un registro de archivo sin conciliación (quincena rechazada antes) no cuenta como «ya cargado»: se reutiliza.
+    // (cargas_archivo no admite borrado desde la app desde v3.31.)
+    const huerfanas = new Set();
+    if (previas.size) {
+      try {
+        const ids = [...previas.values()].map(r => r.id);
+        const conc = await q(sb.from('conciliaciones_comisiones').select('carga_id').in('carga_id', ids));
+        const usadas = new Set((conc || []).map(r => r.carga_id));
+        previas.forEach((r, h) => { if (r.tipo === 'COMISIONES' && !usadas.has(r.id)) huerfanas.add(h); });
+      } catch (_) {}
+    }
     const resultados = [];
     for (const [i, a] of arch.entries()) {
       progreso(`Guardando ${a.nombre}`, i, arch.length);
-      if (previas.has(a.hash)) { resultados.push({ a, error: 'Este archivo ya se había cargado (mismo contenido).' }); continue; }
+      if (previas.has(a.hash) && !huerfanas.has(a.hash)) { resultados.push({ a, error: 'Este archivo ya se había cargado (mismo contenido).' }); continue; }
       let cargaId = null, conId = null;
       try {
-        const [carga] = await q(sb.from('cargas_archivo').insert([{ sociedad_id: S.sociedadId, tipo: 'COMISIONES', nombre_archivo: a.nombre, hash_contenido: a.hash, periodo: a.periodo, filas: a.filas.length, usuario_id: S.perfil.id }]).select());
-        cargaId = carga.id;
+        if (huerfanas.has(a.hash)) cargaId = previas.get(a.hash).id;
+        else {
+          const [carga] = await q(sb.from('cargas_archivo').insert([{ sociedad_id: S.sociedadId, tipo: 'COMISIONES', nombre_archivo: a.nombre, hash_contenido: a.hash, periodo: a.periodo, filas: a.filas.length, usuario_id: S.perfil.id }]).select());
+          cargaId = carga.id;
+        }
         conId = await q(sb.rpc('iniciar_conciliacion_comisiones', { p_carga_id: cargaId, p_periodo: a.periodo, p_quincena: a.quincena }));
         for (let k = 0; k < a.filas.length; k += 300) await q(sb.rpc('agregar_lineas_comisiones', { p_conciliacion: conId, p_lineas: a.filas.slice(k, k + 300) }));
         let res = null;
@@ -136,9 +150,8 @@ FORMS['com-periodo'] = async fd => {
         }
         resultados.push({ a, res, conId });
       } catch (e) {
+        // Quincena rechazada (p. ej. ya cargada): el registro del archivo queda sin conciliación y se reutiliza si se vuelve a subir.
         resultados.push({ a, error: errMsg(e) });
-        // Quincena rechazada (p. ej. ya cargada): se retira el registro del archivo para no dejar huellas huérfanas.
-        if (cargaId && !conId) { try { await q(sb.from('cargas_archivo').delete().eq('id', cargaId)); } catch (_) {} }
       }
     }
     progreso(null);

@@ -160,7 +160,9 @@ FORMS['pol-corregir-modulo'] = fd => conTarea('caj-accion', async () => {
 const mesDe = per => (per ? `${String(per).slice(5, 7)}/${String(per).slice(0, 4)}` : '—');
 const tipoVencTxt = t => (t === 'VENC_RT' ? 'vencimientos RT' : 'vencimientos Daños');
 async function consultarCargaPrevia(tipo, periodo, hash) {
-  try { return await q(sb.rpc('fn_carga_previa', { p_soc: S.sociedadId, p_tipo: tipo, p_periodo: periodo || null, p_hash: hash })); } catch (_) { return {}; }
+  // v5.0.0-a20: sin esta respuesta no se sabe si es un reenvío; se detiene en vez de cargar como nuevo (sobrescribiría pólizas).
+  try { return await q(sb.rpc('fn_carga_previa', { p_soc: S.sociedadId, p_tipo: tipo, p_periodo: periodo || null, p_hash: hash })); }
+  catch (e) { throw new Error('No se pudo comprobar si este mes ya estaba cargado (' + errMsg(e) + '). No se cargó nada: refresque la página e intente de nuevo.'); }
 }
 ARCHIVOS.vencimientos = async files => {
   if (!getOwners().length) throw new Error('Primero crea un Intermediario en la sociedad (Parámetros → Usuarios).');
@@ -216,7 +218,8 @@ ARCHIVOS.vencimientos = async files => {
   archivos.sort(cmp); control.archivos.sort(cmp);
   for (const tipo of ['VENC_DANOS', 'VENC_RT']) {
     const periodos = archivos.filter(a => a.tipo === tipo && a.periodo).map(a => a.periodo); if (!periodos.length) continue;
-    try { const r = await q(sb.rpc('fn_meses_faltantes', { p_soc: S.sociedadId, p_tipo: tipo, p_periodos: periodos })); if ((r.faltantes || []).length) control.faltantes.push({ tipo, meses: r.faltantes }); } catch (_) {}
+    try { const r = await q(sb.rpc('fn_meses_faltantes', { p_soc: S.sociedadId, p_tipo: tipo, p_periodos: periodos })); if ((r.faltantes || []).length) control.faltantes.push({ tipo, meses: r.faltantes }); }
+    catch (e) { todosAvisos.unshift(`No se pudo revisar si faltan meses de ${tipoVencTxt(tipo)} (${errMsg(e)}). Revise el orden de cargas antes de continuar.`); }
   }
   const dep = depurarFilasVencimientos(todasFilas); dep.avisos.forEach(a => todosAvisos.unshift(a));
   const idPend = resolverIdentificacionesDanadas(dep.filas);
@@ -253,6 +256,7 @@ ARCHIVOS.vencimientos = async files => {
 function panelControlCarga(ctl) {
   const fila = (a, i) => `<tr class="align-top"><td class="px-2 py-1.5 text-center font-black">${i + 1}</td><td class="px-2 py-1.5 font-bold">${escapeHtml(a.nombre)}<div class="font-normal text-slate-500">${tipoVencTxt(a.tipo)} • ${mesDe(a.periodo)}</div></td>
     <td class="px-2 py-1.5">${a.reenvio ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-950 font-extrabold text-[10px]">REENVÍO</span><div class="text-[10px] text-slate-600">Mes ya cargado${a.ultima ? ` (${escapeHtml(a.ultima.archivo || '')}, ${fmtFecha(String(a.ultima.fecha || '').slice(0, 10))})` : ''}</div>` : '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-extrabold text-[10px]">Mes nuevo</span>'}
+      <label class="mt-1.5 flex items-start gap-1.5 text-[10px] font-bold text-slate-800 cursor-pointer"><input type="checkbox" data-act="cap-completo" data-i="${i}" ${a.completo ? 'checked' : ''}> <span>Este es el listado completo que envió el INS (todas las pólizas de la sociedad, no un filtro a mano)</span></label>
       ${a.anteriorCorte ? `<div class="mt-1 text-[10px] text-rose-800 font-bold">Este mes es anterior al inicio de datos (${fmtFecha(a.corte)}). Sus recibos quedarán como históricos.${esAdmin() ? ` <button data-act="cap-bajar-corte" data-i="${i}" class="ml-1 px-2 py-0.5 rounded-lg bg-white border border-rose-400 font-extrabold">Bajar el inicio de datos a este mes</button>` : ''}</div>` : ''}</td></tr>`;
   const falt = ctl.faltantes.flatMap(f => f.meses.map(m => `Falta el mes ${mesDe(m)} de ${tipoVencTxt(f.tipo)}.`));
   const hayReenvio = ctl.archivos.some(a => a.reenvio);

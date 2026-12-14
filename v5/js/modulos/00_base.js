@@ -25,7 +25,7 @@ function ownerPorDefecto() {
   if (S.activoOwnerId === OWNER_TODOS) return '';
   if (S.activoOwnerId) return S.activoOwnerId;
   if (F('agente', 'TODOS') !== 'TODOS') return F('agente');
-  if (S.perfil && S.perfil.es_agente) return S.perfil.id;
+  if (S.perfil && getOwners().some(o => o.id === S.perfil.id)) return S.perfil.id;
   return (getOwners()[0] || {}).id || '';
 }
 
@@ -47,15 +47,25 @@ function pagVisibles() {
   if (esAsist()) return S.pagos.filter(p => p.owner_id === S.perfil.agente_id);
   if (!esAdmin()) return S.pagos.filter(p => p.owner_id === S.perfil.id);
   const a = F('agente', 'TODOS');
+  if (a === 'SIN') return S.pagos.filter(p => !p.owner_id);
   return a !== 'TODOS' ? S.pagos.filter(p => p.owner_id === a) : S.pagos;
+}
+// v5.0.0-a20 (decisión de Oscar, 14 dic): el filtro de la pantalla y el intermediario activo de arriba siguen separados;
+// si no coinciden, se avisa a nombre de quién quedará lo nuevo.
+function avisoFiltroVsActivo() {
+  if (!esAdmin()) return '';
+  const act = S.activoOwnerId, fil = F('agente', 'TODOS');
+  if (!act || act === OWNER_TODOS || fil === act) return '';
+  const visto = fil === 'TODOS' ? 'toda la sociedad' : fil === 'SIN' ? 'las pólizas sin asignar' : ownerNombre(fil);
+  return `<span class="px-2 py-1 rounded-lg bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold" title="El intermediario activo se cambia en el selector de arriba">⚠ Viendo ${escapeHtml(mayus(visto))}; lo nuevo quedará a nombre de ${escapeHtml(mayus(ownerNombre(act)))}</span>`;
 }
 function selAgente() {
   if (!esAdmin()) return '';
   const owners = getOwners();
-  return `<select data-in="agente" class="${SEL}">
+  return avisoFiltroVsActivo() + `<select data-in="agente" class="${SEL}">
     <option value="TODOS">Toda la sociedad (${owners.length} intermediario(s))</option>
     <option value="SIN" ${F('agente') === 'SIN' ? 'selected' : ''}>Sin asignar (${S.polizas.filter(p => !p.owner_id).length} pólizas)</option>
-    ${S.perfil && S.perfil.es_agente ? `<option value="${S.perfil.id}" ${F('agente') === S.perfil.id ? 'selected' : ''}>⭐ Mi cartera propia (${mayusHtml(S.perfil.nombre)})</option>` : ''}
+    ${S.perfil && owners.some(o => o.id === S.perfil.id) ? `<option value="${S.perfil.id}" ${F('agente') === S.perfil.id ? 'selected' : ''}>⭐ Mi cartera propia (${mayusHtml(S.perfil.nombre)})</option>` : ''}
     ${owners.filter(a => a.id !== S.perfil.id).map(a => `<option value="${a.id}" ${F('agente') === a.id ? 'selected' : ''}>${mayusHtml(a.nombre)}</option>`).join('')}
   </select>`;
 }
@@ -252,6 +262,7 @@ function render() {
         </div>` : ''}
       </div>
       <div class="flex items-start justify-end xl:mr-40">
+        <button data-act="mi-seguridad" class="px-3 py-1.5 mr-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/25" title="Verificación en dos pasos (2FA)">🔐</button>
         <button data-act="salir" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow" title="Cerrar sesión de ${mayusHtml(S.perfil.nombre)}">Salir</button>
       </div>
     </div>

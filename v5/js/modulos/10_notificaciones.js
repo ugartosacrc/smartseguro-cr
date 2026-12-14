@@ -83,12 +83,49 @@ const enlaceMsg = (cli, canal, msg, asunto) => {
   return mailDest ? `mailto:${encodeURIComponent(mailDest)}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(msg)}` : '';
 };
 
+// v5.0.0-a20: asistentes reescritos. Antes: AppActivate('WhatsApp') traía WhatsApp al frente cada 5 s y pulsaba Enter
+// sin parar (robaba el foco, podía enviar dos veces o escribir Enter en otra ventana). Ahora: no activa ninguna ventana;
+// pulsa Enter UNA sola vez cuando WhatsApp Escritorio pasa al frente y espera a que el usuario vuelva al navegador.
+const WA_PS_SCRIPT = [
+  "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class SSW { [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); }'",
+  "$ws = New-Object -ComObject WScript.Shell",
+  "$ErrorActionPreference = 'SilentlyContinue'",
+  "function Frente { $h = [SSW]::GetForegroundWindow(); $id = [uint32]0; [void][SSW]::GetWindowThreadProcessId($h, [ref]$id); $p = Get-Process -Id $id; return @{ h = $h; wa = ($p -and $p.ProcessName -like 'WhatsApp*') } }",
+  "$listo = $true; $n = 0",
+  "Write-Host 'Asistente activo. Deje esta ventana abierta y use el boton Enviar siguiente en SmartSeguro.' -ForegroundColor Green",
+  "while ($true) {",
+  "  $f = Frente",
+  "  if ($f.wa -and $listo) {",
+  "    Start-Sleep -Milliseconds __ESPERA__",
+  "    $g = Frente",
+  "    if ($g.wa -and $g.h -eq $f.h) { $ws.SendKeys('{ENTER}'); $n++; Write-Host ('Enter ' + $n + ' - ' + (Get-Date -Format 'HH:mm:ss')); $listo = $false }",
+  "  } elseif (-not $f.wa) { $listo = $true }",
+  "  Start-Sleep -Milliseconds 300",
+  "}"
+].join('\n');
+function waPsCodificado(ms) {
+  const txt = WA_PS_SCRIPT.replace('__ESPERA__', String(ms));
+  let bin = ''; for (let i = 0; i < txt.length; i++) { const c = txt.charCodeAt(i); bin += String.fromCharCode(c & 255, c >> 8); } // UTF-16LE
+  return btoa(bin);
+}
 function descargarAsistenteWin() {
-  const bat = `@echo off\r\ntitle SmartSeguro CR - AutoEnviar WhatsApp Desktop (Windows)\r\necho ======================================================================\r\necho  SMARTSEGURO CR - ASISTENTE AUTO-ENTER PARA WHATSAPP DESKTOP (WINDOWS)\r\necho  Deje esta ventana abierta durante el envio masivo en bloque.\r\necho  Cierrela (X) cuando termine el envio.\r\necho ======================================================================\r\npowershell -NoProfile -ExecutionPolicy Bypass -Command "$ws = New-Object -ComObject WScript.Shell; while ($true) { if ($ws.AppActivate('WhatsApp')) { Start-Sleep -Milliseconds 2200; $ws.SendKeys('{ENTER}'); Start-Sleep -Milliseconds 2200 } Start-Sleep -Milliseconds 900 }"\r\n`;
-  descargarArchivoTexto('SmartSeguro_AutoEnviar_WA.bat', bat, 'application/bat');
+  const espera = Math.max(1500, Math.min(6000, getWaDelayMs() - 2000));
+  const bat = ['@echo off', 'title SmartSeguro CR - Enter automatico para WhatsApp Escritorio',
+    'echo ======================================================================',
+    'echo  SMARTSEGURO CR - ASISTENTE PARA WHATSAPP ESCRITORIO (WINDOWS)',
+    'echo  1. Deje esta ventana abierta.',
+    'echo  2. En SmartSeguro pulse "Enviar siguiente": se abre el chat con el mensaje.',
+    `echo  3. Este asistente pulsa Enter una sola vez (espera ${(espera / 1000).toFixed(1)} s a que cargue el chat).`,
+    'echo  4. Vuelva al navegador y pulse "Enviar siguiente" otra vez.',
+    'echo  Cierre esta ventana al terminar.',
+    'echo ======================================================================',
+    `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${waPsCodificado(espera)}`,
+    'echo.', 'echo El asistente se detuvo. Si vio un error en rojo, tome una captura y enviela.', 'pause', ''].join('\r\n');
+  descargarArchivoTexto('SmartSeguro_AutoEnviar_WA.bat', bat, 'application/octet-stream');
 }
 function descargarAsistenteMac() {
-  const sh = `#!/bin/bash\necho "======================================================================"\necho " SMARTSEGURO CR - ASISTENTE AUTO-ENTER PARA WHATSAPP DESKTOP (macOS)"\necho " Permiso requerido la 1ra vez: Ajustes > Privacidad > Accesibilidad"\necho " Presione Ctrl+C o cierre esta ventana al finalizar el bloque."\necho "======================================================================"\nwhile true; do\n  FRONT=$(osascript -e 'tell application "System Events" to get name of first application process whose frontmost is true' 2>/dev/null)\n  if [ "$FRONT" = "WhatsApp" ]; then\n    sleep 2.2\n    osascript -e 'tell application "System Events" to key code 36' 2>/dev/null\n    sleep 2.2\n  fi\n  sleep 1\ndone\n`;
+  const espera = (Math.max(1500, Math.min(6000, getWaDelayMs() - 2000)) / 1000).toFixed(1);
+  const sh = `#!/bin/bash\necho "======================================================================"\necho " SMARTSEGURO CR - ASISTENTE PARA WHATSAPP ESCRITORIO (macOS)"\necho " Permiso requerido la 1ra vez: Ajustes > Privacidad > Accesibilidad"\necho " Pulsa Enter una sola vez cada vez que WhatsApp pasa al frente."\necho " Presione Ctrl+C o cierre esta ventana al finalizar."\necho "======================================================================"\nLISTO=1\nwhile true; do\n  FRONT=$(osascript -e 'tell application "System Events" to get name of first application process whose frontmost is true' 2>/dev/null)\n  if [ "$FRONT" = "WhatsApp" ]; then\n    if [ "$LISTO" = "1" ]; then\n      sleep ${espera}\n      FRONT2=$(osascript -e 'tell application "System Events" to get name of first application process whose frontmost is true' 2>/dev/null)\n      if [ "$FRONT2" = "WhatsApp" ]; then osascript -e 'tell application "System Events" to key code 36' 2>/dev/null; echo "Enter $(date +%H:%M:%S)"; LISTO=0; fi\n    fi\n  else\n    LISTO=1\n  fi\n  sleep 0.3\ndone\n`;
   descargarArchivoTexto('SmartSeguro_AutoEnviar_WA_Mac.command', sh, 'text/plain');
 }
 function exportarFilasXlsx(filas, hoja, nombre) {
@@ -259,29 +296,51 @@ ACC['not-cli-verif'] = async el => {
   toast(el.checked ? 'Contacto marcado como 🛡️ Verificado.' : 'Marca de verificación retirada.', 'info');
 };
 
-function modalDespacho(tarjetas, canal, tipo) {
-  ui.despachoCola = { tarjetas, canal, tipo, idx: 0, activo: false };
-  const validas = tarjetas.filter(t => t.href);
-  abrirModal(`Despacho Directo (${canal} • Remitente: Intermediario ${S.perfil.nombre} • ${tarjetas.length} cliente(s))`, `<div class="space-y-3 text-xs">
+// v5.0.0-a20: el envío en bloque recuerda por dónde iba (en este navegador) y sigue desde ahí.
+// WhatsApp Escritorio: Chrome no deja abrir enlaces whatsapp:// sin un clic del usuario (el envío con temporizador abría
+// solo el primero y registraba los demás como enviados). Por eso en Escritorio se avanza con «Enviar siguiente».
+const waHash = txt => { let h = 5381; for (let i = 0; i < txt.length; i++) h = ((h * 33) ^ txt.charCodeAt(i)) >>> 0; return h.toString(36); };
+function waColaClave(c) { return 'ss_wa_cola_' + waHash([S.perfil && S.perfil.id, c.canal, c.tipo, ...c.tarjetas.map(t => (t.cli.id || '') + ':' + t.ids.join('.'))].join('|')); }
+function waColaCargar(c) { try { const r = JSON.parse(localStorage.getItem(waColaClave(c)) || 'null'); if (r && Date.now() - r.t < 7 * 864e5) return new Set(r.enviados || []); } catch (_) {} return new Set(); }
+function waColaGuardar(c) { try { localStorage.setItem(waColaClave(c), JSON.stringify({ t: Date.now(), enviados: [...c.enviados] })); } catch (_) {} }
+const waClaveTarjeta = t => (t.cli.id || '') + ':' + t.ids.join('.');
+function waPendientes(c) { return c.tarjetas.filter(t => t.href && !c.enviados.has(waClaveTarjeta(t))); }
+function htmlDespacho() {
+  const c = ui.despachoCola; if (!c) return '';
+  const { tarjetas, canal, tipo } = c, validas = tarjetas.filter(t => t.href), pend = waPendientes(c), hechos = validas.length - pend.length;
+  const web = getWaChannel() === 'WEB', pct = validas.length ? Math.round(hechos / validas.length * 100) : 0;
+  const sig = pend[0];
+  return `<div class="space-y-3 text-xs">
     ${canal === 'WhatsApp' && validas.length > 0 ? `<div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 space-y-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div class="font-extrabold text-emerald-950">⚡ Despachador Secuencial Automático en Bloque (${validas.length} destinatarios)</div>
-          <div class="text-[11px] text-emerald-800">Abre uno por uno en ${getWaChannel() === 'WEB' ? 'una pestaña externa de WhatsApp Web (permite ventanas emergentes para este sitio)' : 'WhatsApp Escritorio'} (pausa ${(getWaDelayMs() / 1000).toFixed(1)}s) y registra la bitácora.</div>
+          <div class="font-extrabold text-emerald-950">⚡ Envío en bloque: ${hechos} de ${validas.length} enviados${hechos && pend.length ? ' — continúa donde se detuvo' : ''}</div>
+          <div class="text-[11px] text-emerald-800">${web
+            ? `WhatsApp Web en una pestaña aparte (permita ventanas emergentes). Automático cada ${(getWaDelayMs() / 1000).toFixed(1)} s, o uno por uno con «Enviar siguiente».`
+            : 'WhatsApp Escritorio: pulse «Enviar siguiente» una vez por mensaje. Con el asistente .bat abierto, el Enter se pulsa solo; luego vuelva aquí y pulse de nuevo.'}</div>
         </div>
-        <div class="flex gap-2">
-          <button type="button" data-act="wa-batch-start" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold">⚡ Iniciar Envío en Bloque</button>
-          <button type="button" data-act="wa-batch-stop" class="px-3.5 py-2 rounded-xl bg-rose-100 text-rose-800 font-bold">⏹ Detener</button>
+        <div class="flex flex-wrap gap-2">
+          ${sig ? `<button type="button" data-act="wa-siguiente" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold">📲 Enviar siguiente (${hechos + 1} de ${validas.length})</button>` : '<span class="px-3 py-2 rounded-xl bg-emerald-100 text-emerald-900 font-extrabold">✅ Bloque terminado</span>'}
+          ${web && sig ? `<button type="button" data-act="wa-batch-start" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-bold">⚡ Automático</button><button type="button" data-act="wa-batch-stop" class="px-3.5 py-2 rounded-xl bg-rose-100 text-rose-800 font-bold">⏹ Detener</button>` : ''}
+          ${hechos ? '<button type="button" data-act="wa-reiniciar" class="px-3 py-2 rounded-xl bg-slate-100 border border-slate-300 font-bold">↺ Empezar de nuevo</button>' : ''}
         </div>
       </div>
-      <div class="w-full bg-emerald-200 rounded-full h-2 overflow-hidden"><div id="wa-batch-bar" class="bg-emerald-700 h-2 transition-all" style="width:0%"></div></div>
-      <div id="wa-batch-status" class="text-[11px] font-bold text-emerald-900">Listo para iniciar.</div>
+      <div class="w-full bg-emerald-200 rounded-full h-2 overflow-hidden"><div id="wa-batch-bar" class="bg-emerald-700 h-2 transition-all" style="width:${pct}%"></div></div>
+      <div id="wa-batch-status" class="text-[11px] font-bold text-emerald-900">${sig ? `Siguiente: ${escapeHtml(sig.cli.nombre_contacto || sig.cli.nombre)}` : 'Todos los mensajes del bloque se abrieron. Revise en WhatsApp que salieron.'}</div>
     </div>` : ''}
-    ${tarjetas.map(t => `<div class="p-3.5 rounded-xl border ${t.dup ? 'border-amber-400 bg-amber-50/40' : 'border-slate-200'} space-y-2"><div class="flex flex-wrap items-center justify-between gap-2"><div><span class="font-extrabold">${escapeHtml(t.cli.nombre_contacto || t.cli.nombre)}</span> <span class="ml-2 px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold text-[10px]">${t.ids.length} póliza(s)</span></div>
-    <span class="flex flex-wrap items-center gap-1.5">${t.href ? `${canal === 'WhatsApp' && waSinTexto(t.href) ? '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px]">Mensaje largo: se abre el chat sin texto, usa Copiar</span>' : ''}<button type="button" data-act="msg-copiar" data-i="${tarjetas.indexOf(t)}" class="px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-300 font-bold">📋 Copiar mensaje</button><a ${canal === 'Correo' || getWaChannel() === 'WEB' ? 'target="_blank" rel="noopener noreferrer"' : ''} href="${escapeHtml(t.href)}" data-act="not-registrar" data-cid="${t.cli.id || ''}" data-ids="${t.ids.join(',')}" data-tipo="${tipo}" data-canal="${canal}" class="px-3 py-1.5 rounded-lg bg-emerald-700 text-white font-extrabold">Abrir ${canal} y registrar</a>` : `<span class="text-rose-600 font-bold">Sin ${canal === 'WhatsApp' ? 'teléfono' : 'correo'}</span>`}</span></div><pre class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] whitespace-pre-wrap font-sans">${escapeHtml(t.msg)}</pre></div>`).join('')}
-  </div>`, 'max-w-3xl');
+    ${tarjetas.map((t, i) => { const env = c.enviados.has(waClaveTarjeta(t)); return `<div class="p-3.5 rounded-xl border ${env ? 'border-emerald-300 bg-emerald-50/40' : t.dup ? 'border-amber-400 bg-amber-50/40' : 'border-slate-200'} space-y-2"><div class="flex flex-wrap items-center justify-between gap-2"><div><span class="font-extrabold">${escapeHtml(t.cli.nombre_contacto || t.cli.nombre)}</span> <span class="ml-2 px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold text-[10px]">${t.ids.length} póliza(s)</span>${env ? ' <span class="ml-1 px-2 py-0.5 rounded bg-emerald-600 text-white font-bold text-[10px]">✔ Abierto</span>' : ''}</div>
+    <span class="flex flex-wrap items-center gap-1.5">${t.href ? `${canal === 'WhatsApp' && waSinTexto(t.href) ? '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px]">Mensaje largo: se abre el chat sin texto, usa Copiar</span>' : ''}<button type="button" data-act="msg-copiar" data-i="${i}" class="px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-300 font-bold">📋 Copiar mensaje</button><a ${canal === 'Correo' || getWaChannel() === 'WEB' ? 'target="_blank" rel="noopener noreferrer"' : ''} href="${escapeHtml(t.href)}" data-act="not-registrar" data-i="${i}" data-cid="${t.cli.id || ''}" data-ids="${t.ids.join(',')}" data-tipo="${tipo}" data-canal="${canal}" class="px-3 py-1.5 rounded-lg bg-emerald-700 text-white font-extrabold">Abrir ${canal} y registrar</a>` : `<span class="text-rose-600 font-bold">Sin ${canal === 'WhatsApp' ? 'teléfono' : 'correo'}</span>`}</span></div><pre class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] whitespace-pre-wrap font-sans">${escapeHtml(t.msg)}</pre></div>`; }).join('')}
+  </div>`;
 }
-
+function pintarDespacho() { if (ui.modal && ui.despachoCola) { ui.modal.html = htmlDespacho(); renderModal(); } }
+function modalDespacho(tarjetas, canal, tipo) {
+  clearInterval(_waBatchTimer);
+  ui.despachoCola = { tarjetas, canal, tipo, activo: false };
+  ui.despachoCola.enviados = waColaCargar(ui.despachoCola);
+  const hechos = tarjetas.filter(t => t.href && ui.despachoCola.enviados.has(waClaveTarjeta(t))).length;
+  abrirModal(`Despacho Directo (${canal} • Remitente: Intermediario ${S.perfil.nombre} • ${tarjetas.length} cliente(s))`, htmlDespacho(), 'max-w-3xl');
+  if (hechos) toast(`Este bloque ya tenía ${hechos} mensaje(s) abiertos en este navegador: sigue con el siguiente.`, 'info');
+}
 async function registrarBitacoraIds(ids, tipo, canal, cli) {
   const sello = `${fmtFecha(getTodayISO())} ${getCostaRicaTime24()}`, st = getSessionTest();
   const filas = [];
@@ -306,35 +365,34 @@ ACC['msg-copiar'] = async el => {
   try { await navigator.clipboard.writeText(t.msg); toast('Mensaje copiado al portapapeles.', 'info'); } catch (_) { throw new Error('No se pudo copiar automáticamente: selecciona el texto de la vista previa.'); }
 };
 
+// Abre el siguiente pendiente (cada clic = un mensaje), lo registra en la bitácora y lo marca como abierto.
+async function waEnviarSiguiente() {
+  const c = ui.despachoCola; if (!c) return false;
+  const t = waPendientes(c)[0]; if (!t) { pintarDespacho(); return false; }
+  if (!abrirEnlaceWA(t.href)) {
+    clearInterval(_waBatchTimer); c.activo = false;
+    toast('El navegador bloqueó la apertura de WhatsApp: permita ventanas emergentes para este sitio.', 'error'); pintarDespacho(); return false;
+  }
+  c.enviados.add(waClaveTarjeta(t)); waColaGuardar(c);
+  pintarDespacho();
+  await registrarBitacoraIds(t.ids, c.tipo, c.canal, t.cli);
+  return true;
+}
+ACC['wa-siguiente'] = () => waEnviarSiguiente();
+// Automático solo para WhatsApp Web (pestaña con nombre fijo). Sigue desde el primer pendiente.
 ACC['wa-batch-start'] = async () => {
-  const qCola = ui.despachoCola; if (!qCola) return;
-  const validas = qCola.tarjetas.filter(t => t.href); if (!validas.length) return;
-  clearInterval(_waBatchTimer);
-  qCola.activo = true; qCola.idx = 0;
-  const disparar = async () => {
-    if (!qCola.activo || qCola.idx >= validas.length) {
-      clearInterval(_waBatchTimer); qCola.activo = false;
-      const st = document.getElementById('wa-batch-status'), bar = document.getElementById('wa-batch-bar');
-      if (bar) bar.style.width = '100%';
-      if (st) st.textContent = `✅ Bloque finalizado (${validas.length} de ${validas.length} mensajes despachados).`;
-      toast('Envío automático en bloque finalizado.'); return;
-    }
-    const item = validas[qCola.idx]; qCola.idx++;
-    const pct = Math.round((qCola.idx / validas.length) * 100);
-    const bar = document.getElementById('wa-batch-bar'), st = document.getElementById('wa-batch-status');
-    if (bar) bar.style.width = `${pct}%`;
-    if (st) st.textContent = `Enviando ${qCola.idx} de ${validas.length} (${pct}%) → ${item.cli.nombre_contacto || item.cli.nombre}...`;
-    if (!abrirEnlaceWA(item.href)) {
-      clearInterval(_waBatchTimer); qCola.activo = false;
-      if (st) st.textContent = '⚠️ El navegador bloqueó la ventana. Permite ventanas emergentes para este sitio o usa los botones individuales.';
-      toast('El navegador bloqueó la apertura de WhatsApp: permite ventanas emergentes para este sitio.', 'error'); return;
-    }
-    await registrarBitacoraIds(item.ids, qCola.tipo, qCola.canal, item.cli);
+  const c = ui.despachoCola; if (!c) return;
+  if (getWaChannel() !== 'WEB') throw new Error('En WhatsApp Escritorio el navegador exige un clic por mensaje: use «Enviar siguiente».');
+  clearInterval(_waBatchTimer); c.activo = true;
+  const paso = async () => {
+    if (!c.activo || !waPendientes(c).length) { clearInterval(_waBatchTimer); c.activo = false; pintarDespacho(); if (!waPendientes(c).length) toast('Envío en bloque terminado.'); return; }
+    if (!(await waEnviarSiguiente())) { clearInterval(_waBatchTimer); c.activo = false; }
   };
-  await disparar();
-  if (validas.length > 1) _waBatchTimer = setInterval(disparar, getWaDelayMs());
+  await paso();
+  if (c.activo) _waBatchTimer = setInterval(paso, getWaDelayMs());
 };
-ACC['wa-batch-stop'] = () => { clearInterval(_waBatchTimer); if (ui.despachoCola) ui.despachoCola.activo = false; };
+ACC['wa-batch-stop'] = () => { clearInterval(_waBatchTimer); if (ui.despachoCola) { ui.despachoCola.activo = false; toast('Detenido. Al volver a abrir este bloque sigue desde el siguiente pendiente.', 'info'); } };
+ACC['wa-reiniciar'] = () => { const c = ui.despachoCola; if (!c) return; clearInterval(_waBatchTimer); c.activo = false; c.enviados = new Set(); waColaGuardar(c); pintarDespacho(); };
 
 ACC['not-enviar'] = el => {
   const tipo = F('notTipo', 'PREVENTIVO'), canal = el.dataset.c; if (!ui.notifSel.size) throw new Error('Selecciona al menos una póliza con contacto verificado (🛡️).');
@@ -350,7 +408,10 @@ ACC['not-enviar'] = el => {
   });
   modalDespacho(tarjetas, canal, tipo);
 };
-ACC['not-registrar'] = async el => { await registrarBitacoraIds((el.dataset.ids || '').split(','), el.dataset.tipo, el.dataset.canal, S.clientes.find(c => c.id === el.dataset.cid)); toast('Aviso registrado en bitácora.', 'info'); };
+ACC['not-registrar'] = async el => {
+  const c = ui.despachoCola, t = c && el.dataset.i !== undefined ? c.tarjetas[Number(el.dataset.i)] : null;
+  if (t && c.enviados) { c.enviados.add(waClaveTarjeta(t)); waColaGuardar(c); setTimeout(pintarDespacho, 400); } // se repinta después: el enlace debe abrirse antes
+  await registrarBitacoraIds((el.dataset.ids || '').split(','), el.dataset.tipo, el.dataset.canal, S.clientes.find(c => c.id === el.dataset.cid)); toast('Aviso registrado en bitácora.', 'info'); };
 ACC['com-enviar'] = el => {
   const canal = el.dataset.c, cuerpo = F('comCuerpo'), asunto = F('comAsunto') || `Comunicado — Intermediario ${S.perfil.nombre}`, seg = F('comSeg', 'TODA'); if (!cuerpo.trim()) throw new Error('Escribe el mensaje.');
   const ids = new Set(polVisibles().filter(p => calcularCicloVida(p).estado === 'Vigente' && (seg === 'TODA' || p.ramo === seg)).map(p => p.cliente_id));

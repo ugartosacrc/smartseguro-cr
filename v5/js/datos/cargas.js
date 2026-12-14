@@ -50,6 +50,7 @@ async function confirmarRecibosVencimientos(archivos, filas) {
       const fuera = filas.filter(f => f._hash === a.hash && !polPorNum.has(f.numeroPoliza)).length;
       const reg = { sociedad_id: S.sociedadId, tipo: a.tipo, nombre_archivo: a.nombre, hash_contenido: a.hash, periodo: a.periodo || null, filas: filas.filter(f => f._hash === a.hash).length, usuario_id: S.perfil.id };
       if (reenv) reg.reenvio_de = a.reenvio_de;
+      { const ctlA = (typeof ui !== 'undefined' && ui.cap && ui.cap.control) ? ui.cap.control.archivos.find(x => x.nombre === a.nombre) : null; if (ctlA && ctlA.completo) reg.listado_completo = true; } // v3.32: solo se envía si se marcó (la columna es nueva)
       const [carga] = await q(sb.from('cargas_archivo').insert([reg]).select());
       let r = { conteo: {}, revisar: [] };
       if (lineas.length) {
