@@ -1,5 +1,5 @@
 // =========================================================================
-// v5.0.0-a21 (Sesión 12) — 2FA, cierre de meses (listado completo) y portal del asegurado
+// v5.0.0-a22 (Sesión 14: botón «Verificar esta sesión con mi código»). Base a21 (Sesión 12) — 2FA, cierre de meses (listado completo) y portal del asegurado
 // Requiere el SQL v3.32. Si la base aún no lo tiene, cada pieza avisa sin romper el resto de la app.
 // =========================================================================
 
@@ -74,7 +74,7 @@ FORMS['mfa-verificar'] = async fd => {
     const { error } = await sb.auth.mfa.challengeAndVerify({ factorId, code: codigo });
     if (error) throw new Error(/invalid/i.test(errMsg(error)) ? 'Código incorrecto o vencido. Inténtalo con el código nuevo de la app.' : errMsg(error));
     ui.mfa = null; cerrarModal();
-    if (ui.mfaOk) ui.mfaOk(); else toast('Verificación en dos pasos activada.');
+    if (ui.mfaOk) ui.mfaOk(); else if (m.yaTieneFactor) { toast('Sesión verificada con tu código.'); ACC['mi-seguridad'](); } else toast('Verificación en dos pasos activada.');
   } catch (e) { m.error = errMsg(e); pintarModalMFA(); }
 };
 
@@ -87,7 +87,7 @@ ACC['mi-seguridad'] = async () => {
   const sup = typeof esSuper === 'function' && esSuper();
   abrirModal('🔐 Mi seguridad', `<div class="space-y-3 text-xs text-slate-700">
     <div class="p-3 rounded-xl border ${totp.length ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'}"><strong>Verificación en dos pasos:</strong> ${totp.length ? 'activada en tu cuenta' : 'no activada'}${aal ? ` (sesión actual: ${aal === 'aal2' ? 'verificada' : 'solo contraseña'})` : ''}.
-      <div class="mt-2">${totp.length ? '' : '<button data-act="mfa-activar" class="px-3 py-1.5 rounded-xl bg-emerald-700 text-white font-extrabold">Activar ahora</button>'}</div></div>
+      <div class="mt-2">${totp.length ? (aal !== 'aal2' ? '<button data-act="mfa-verificar-sesion" class="px-3 py-1.5 rounded-xl bg-cyan-700 text-white font-extrabold">Verificar esta sesión con mi código</button><p class="mt-1 text-[11px] text-slate-600">Necesario para poder encender la exigencia de 2FA.</p>' : '') : '<button data-act="mfa-activar" class="px-3 py-1.5 rounded-xl bg-emerald-700 text-white font-extrabold">Activar ahora</button>'}</div></div>
     ${cfg ? `<div class="p-3 rounded-xl border border-slate-200 bg-slate-50"><div><strong>Exigir 2FA a ADMIN y SUPERADMIN:</strong> ${cfg.exigir_2fa ? '<span class="font-extrabold text-emerald-800">ENCENDIDO</span>' : '<span class="font-extrabold text-slate-600">apagado</span>'}</div>
       <div class="mt-1"><strong>Portal del asegurado:</strong> ${cfg.portal_habilitado ? '<span class="font-extrabold text-emerald-800">habilitado</span>' : '<span class="font-extrabold text-slate-600">apagado</span>'}</div>
       ${sup ? `<div class="mt-2 flex flex-wrap gap-2"><button data-act="cfg-2fa" data-v="${cfg.exigir_2fa ? '0' : '1'}" class="px-3 py-1.5 rounded-xl ${cfg.exigir_2fa ? 'bg-slate-200 text-slate-900' : 'bg-emerald-700 text-white'} font-extrabold">${cfg.exigir_2fa ? 'Apagar exigencia de 2FA' : 'Encender exigencia de 2FA'}</button>
@@ -96,6 +96,7 @@ ACC['mi-seguridad'] = async () => {
     <div class="text-right"><button data-act="cerrar-modal" class="px-4 py-2 rounded-xl border border-slate-300 font-semibold">Cerrar</button></div></div>`, 'max-w-lg');
 };
 ACC['mfa-activar'] = () => abrirModalMFA(false);
+ACC['mfa-verificar-sesion'] = () => abrirModalMFA(true);
 async function cfgSet(clave, el) {
   const on = el.dataset.v === '1';
   if (clave === 'exigir_2fa' && on && !confirm('Desde este momento todo ADMIN y SUPERADMIN deberá ingresar con su código de 6 dígitos. ¿Encender?')) return;
