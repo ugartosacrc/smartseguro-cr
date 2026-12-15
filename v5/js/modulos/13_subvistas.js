@@ -221,7 +221,7 @@ FORMS['usr-correo'] = fd => conTarea('usr-correo', async () => {
 });
 ACC['usr-reset-clave'] = el => conTarea('usr-reset', async () => {
   const u = S.cat.perfiles.find(p => p.id === el.dataset.id); if (!u) return;
-  const { error } = await sb.auth.resetPasswordForEmail(u.correo, { redirectTo: location.origin + location.pathname });
+  const { error } = await sb.auth.resetPasswordForEmail(u.correo, { redirectTo: urlRetornoRecuperacion() });
   if (error) throw new Error(errMsg(error));
   toast(`Se envió el correo de restablecimiento a ${u.correo}.`, 'info');
 });
@@ -482,7 +482,7 @@ ACC['usr-crear-faltantes'] = () => conTarea('pad-sin', async () => {
 ACC['usr-habilitar'] = el => {
   const u = S.cat.perfiles.find(p => p.id === el.dataset.id); if (!u) return;
   abrirModal(`Habilitar acceso — ${mayus(u.nombre)}`, `<form data-form="usr-habilitar" class="space-y-3"><input type="hidden" name="id" value="${u.id}">
-    <p class="text-xs text-slate-600">Conserva su cartera y su historial. Se le asigna un correo real y una contraseña inicial; después puede cambiarla con «Olvidé mi contraseña».</p>
+    <p class="text-xs text-slate-600">Conserva su cartera y su historial. Se le asigna un correo real y una contraseña inicial; después puede cambiarla con «¿Olvidaste tu contraseña?».</p>
     ${campo('correo', 'Correo de acceso', { tipo: 'email', req: true })}${campo('clave', 'Contraseña inicial (mín. 8 car.)', { tipo: 'password', req: true })}${modalBtns('Habilitar acceso')}</form>`, 'max-w-md');
 };
 FORMS['usr-habilitar'] = fd => conTarea('usr-hab', async () => {

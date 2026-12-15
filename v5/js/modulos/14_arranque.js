@@ -11,7 +11,9 @@
       __ssShowFatal('No se pudo cargar la librería de Supabase (@supabase/supabase-js). Revisa tu conexión a internet.');
       return;
     }
+    const rec = recDetectarURL();   // a24: se lee antes de crear el cliente (que limpia el hash)
     sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey);
+    recRegistrarEventos();
     crearClienteAux = () => window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
     document.addEventListener('click', onClick);
     document.addEventListener('submit', onSubmit);
@@ -24,8 +26,9 @@
     ui.restaurando = true;
     render();
     try {
-      const { data } = await sb.auth.getSession();
-      if (data && data.session && data.session.user) {
+      const enRec = await recArrancar(rec);   // a24: un enlace de recuperación no entra a la app hasta cambiar la contraseña
+      const { data } = enRec ? { data: null } : await sb.auth.getSession();
+      if (!enRec && !ui.recMod && data && data.session && data.session.user) {
         await cargarPerfil(data.session.user.id);
         await cargarDatos();
         S.vista = esSuper() && !S.sociedadId ? 'parametros' : 'dashboard';
