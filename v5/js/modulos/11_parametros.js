@@ -75,16 +75,32 @@ ACC['toggle-session-test'] = el => { setSessionTest({ activo: el.checked }); ren
 CAMBIOS['test-tel'] = el => { const tel = sanitizePhone8(el.value); if (el.value.trim() && !tel) throw new Error('Ingresa 8 dígitos válidos de Costa Rica.'); setSessionTest({ telefono: tel }); render(); toast('Teléfono de prueba actualizado.', 'info'); };
 CAMBIOS['test-mail'] = el => { setSessionTest({ correo: el.value.trim() }); render(); toast('Correo de prueba actualizado.', 'info'); };
 
+const TEMA_MODOS = [
+  ['MENSUAL', '🗓️ Mensual', 'Un tema distinto cada mes de Costa Rica (como hasta ahora).'],
+  ['EFEMERIDES', '🇨🇷 Efemérides', 'El día de una efeméride muestra su propio dibujo; el resto de los días rige el tema del mes.'],
+  ['SIN', '⬜ Sin ilustración', 'Encabezado liso, sin dibujos ni leyenda.']
+];
 function paramTemaEncabezado() {
-  const cur = loadPrefs().headerMes || 'AUTO';
-  return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3 text-xs">
-    <h2 class="text-sm font-extrabold text-slate-900">🇨🇷 Encabezamiento Dinámico Cultural de Costa Rica (12 Meses)</h2>
-    <p class="text-xs text-slate-500">En modo automático detecta el mes calendario de Costa Rica y calcula astronómicamente si Semana Santa cae en Marzo o Abril.</p>
-    <div class="max-w-md"><select data-act-change="header-mes" class="${INPUT}">
-      <option value="AUTO" ${cur === 'AUTO' ? 'selected' : ''}>🔄 Automático según mes actual de Costa Rica</option>
-      ${MESES.map(([v, n]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>Previsualizar ${n}</option>`).join('')}
-    </select></div>
+  const modo = S.temaModo || 'MENSUAL', sup = esSuper();
+  const prefs = loadPrefs(), y = Number(getTodayISO().slice(0, 4));
+  const efs = typeof efemeridesDelAnio === 'function' ? efemeridesDelAnio(y) : [];
+  const curMes = prefs.headerMes || 'AUTO', curFecha = prefs.headerFecha || '';
+  return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4 text-xs">
+    <h2 class="text-sm font-extrabold text-slate-900">🇨🇷 Tema del encabezado (para todos los usuarios)</h2>
+    <p class="text-slate-500">${sup ? 'Lo que elijas aquí lo ven todos los usuarios al recargar la aplicación.' : 'Lo define el SUPERADMIN y vale para todos. Modo actual: <strong>' + escapeHtml((TEMA_MODOS.find(m => m[0] === modo) || [])[1] || modo) + '</strong>.'}</p>
+    <div class="grid sm:grid-cols-3 gap-2">${TEMA_MODOS.map(([v, n, d]) => `<label class="flex gap-2 items-start p-3 rounded-xl border ${modo === v ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200'} ${sup ? 'cursor-pointer' : 'opacity-70'}"><input type="radio" name="tema-modo" value="${v}" data-act-change="tema-modo" ${modo === v ? 'checked' : ''} ${sup ? '' : 'disabled'} class="mt-0.5"><span><span class="block font-extrabold text-slate-900">${n}</span><span class="block text-slate-600">${d}</span></span></label>`).join('')}</div>
+    ${sup ? `<div class="border-t pt-3 space-y-2"><h3 class="font-extrabold text-slate-800">Vista previa (solo para ti, en este navegador)</h3>
+      <div class="grid sm:grid-cols-2 gap-2 max-w-2xl">
+        <select data-act-change="header-mes" class="${INPUT}"><option value="AUTO" ${curMes === 'AUTO' ? 'selected' : ''}>Mes: el actual de Costa Rica</option>${MESES.map(([v, n]) => `<option value="${v}" ${curMes === v ? 'selected' : ''}>Previsualizar ${n}</option>`).join('')}</select>
+        <select data-act-change="header-fecha" class="${INPUT}"><option value="">Efeméride: ninguna (rige el modo elegido)</option>${efs.map(e => `<option value="${y}-${e.md}" ${curFecha === y + '-' + e.md ? 'selected' : ''}>${e.md.slice(3)}/${e.md.slice(0, 2)} · ${escapeHtml(e.badge.replace(/^\S+\s/, '').split('•').pop().trim())}${e.fuente === 'PROPUESTA' ? ' ⚑ propuesta' : ''}</option>`).join('')}</select>
+      </div><p class="text-slate-500">${efs.length} efemérides cargadas para ${y}. «⚑ propuesta» = fecha sugerida por Claude, pendiente de confirmar.</p></div>` : ''}
   </div>`;
 }
 CAMBIOS['header-mes'] = el => { savePrefs({ headerMes: el.value }); render(); };
+CAMBIOS['header-fecha'] = el => { savePrefs({ headerFecha: el.value }); render(); };
+CAMBIOS['tema-modo'] = async el => {
+  if (!esSuper()) throw new Error('Solo el SUPERADMIN cambia el tema.');
+  S.temaModo = await q(sb.rpc('tema_encabezado_set', { p_modo: el.value }));
+  render(); toast('Tema del encabezado actualizado para todos los usuarios.', 'info');
+};
 

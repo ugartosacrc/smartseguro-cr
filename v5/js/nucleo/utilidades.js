@@ -1,4 +1,4 @@
-const APP_VERSION = 'v5.0.0-a22';
+const APP_VERSION = 'v5.0.0-a23';
 const ESLOGAN_OFICIAL = 'Una administración inteligente y eficiente de la cartera de seguros para el Intermediario';
 const TZ_CR = 'America/Costa_Rica';
 const DEMO_PHONE8 = '88484955';
@@ -184,11 +184,18 @@ function easterSundayMonth(year) {
 }
 
 function getHeaderThemeCR() {
-  const prefs = loadPrefs();
-  const hoy = getTodayISO();
+  // a23: el modo lo fija el SUPERADMIN para todos (S.temaModo: MENSUAL | EFEMERIDES | SIN). La vista previa (mes o fecha) solo la ve el SUPERADMIN.
+  const modo = (window.S && S.temaModo) || 'MENSUAL';
+  const prefs = (typeof esSuper === 'function' && esSuper()) ? loadPrefs() : {};
+  const hoy = prefs.headerFecha || getTodayISO();
   const y = Number(hoy.slice(0, 4)), m = hoy.slice(5, 7);
   const sel = prefs.headerMes && prefs.headerMes !== 'AUTO' ? prefs.headerMes : m;
   const easterM = easterSundayMonth(y);
+  if (modo === 'SIN' && !prefs.headerFecha && !(prefs.headerMes && prefs.headerMes !== 'AUTO')) return { sel: 'SIN', badge: '', bg: 'linear-gradient(110deg, #0b2545 0%, #1e3a8a 100%)', svg: '' };
+  if ((modo === 'EFEMERIDES' || prefs.headerFecha) && typeof efemerideDelDia === 'function') {
+    const ef = efemerideDelDia(hoy);
+    if (ef) return { sel: 'EF:' + ef.id, ...ef };
+  }
 
   // v4.2: ilustraciones más grandes y visibles; ocupan el fondo del lado derecho sin tapar los controles.
   const esc = (cuerpo, op = '0.42') => `<svg class="absolute right-0 top-0 h-full w-[46%] min-w-[420px] pointer-events-none" style="opacity:${op}" viewBox="0 0 600 120" preserveAspectRatio="xMaxYMid slice" fill="none" stroke-linecap="round" stroke-linejoin="round">${cuerpo}</svg>`;

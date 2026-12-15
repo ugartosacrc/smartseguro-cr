@@ -124,6 +124,7 @@ async function cargarDatos() {
     progreso('Cargando datos: catálogos', 0, 6);
     const [aseg, lin, soc, lsim, puente] = await Promise.all([fetchAll('aseguradoras'), fetchAll('lineas'), fetchAll('sociedades'), fetchAll('linea_simbolos').catch(() => []), fetchAll('producto_codigos_ins').catch(() => [])]);
     S.cat.aseguradoras = aseg; S.cat.lineas = lin; S.cat.sociedades = soc; S.cat.lineaSimbolos = lsim; S.cat.puente = puente;
+    try { S.temaModo = await q(sb.rpc('tema_encabezado_estado')) || 'MENSUAL'; } catch (_) { S.temaModo = 'MENSUAL'; } // a23: base sin v3.33 → tema mensual
     const disponibles = sociedadesDisponiblesUsuario();
     if (S.perfil.rol !== 'SUPERADMIN') S.sociedadId = disponibles.length ? disponibles[0].id : null;
     else if (!S.sociedadId || !disponibles.some(x => x.id === S.sociedadId)) S.sociedadId = disponibles.length ? disponibles[0].id : null;
