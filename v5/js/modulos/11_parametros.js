@@ -14,12 +14,12 @@ VISTAS.parametros = () => {
       ['cuentas', '🏦 Aseguradoras y Cuentas'],
       ['whatsapp', '📲 WhatsApp Desktop'],
       ['bccr', '💱 Tipo Cambio BCCR'],
-      ['traspasos', '🔄 Migración de Agente y Cartera'],
-      ['padron', '🧑‍💼 Padrón Intermediarios']
+      ['traspasos', '🔄 Migración de Agente y Cartera']
     );
   }
   if (esSuper()) {
     tabs.push(
+      ['padron', '🧑‍💼 Padrón Intermediarios'],
       ['sociedades', '🏛️ Sociedades SUGESE'],
       ['ubicaciones', '🗺️ Provincias, Cantones y Distritos'],
       ['catalogos', '📚 Catálogos SUGESE'],
@@ -40,7 +40,7 @@ VISTAS.parametros = () => {
   else if (tab === 'whatsapp' && esAdmin()) body = paramWhatsapp();
   else if (tab === 'bccr' && esAdmin()) body = paramBccr();
   else if (tab === 'sociedades' && esSuper()) body = paramSociedades();
-  else if (tab === 'padron' && esAdmin()) body = paramPadron();
+  else if (tab === 'padron' && esSuper()) body = paramPadron();
   else if (tab === 'catalogos' && esSuper()) body = paramCatalogos();
   else if (tab === 'bd' && esSuper()) body = paramAdminBD();
 

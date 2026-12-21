@@ -140,7 +140,7 @@ function paramUsuarios() {
   return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div><h2 class="text-sm font-extrabold text-slate-900">👥 Usuarios, Intermediarios SUGESE, Doble Función y % Administración</h2><p class="text-xs text-slate-500">Edita perfiles, licencia, teléfono, correo, agente asignado o % administración, o crea nuevos usuarios.</p></div>
-      <div class="flex flex-wrap items-center gap-2">${selSoc}${buscador('usrQ', 'Buscar nombre, correo o rol...')}<select data-in="usrEst" class="${SEL}"><option value="TODOS">Todos</option><option value="ACTIVOS" ${usrEst === 'ACTIVOS' ? 'selected' : ''}>Activos</option><option value="INACTIVOS" ${usrEst === 'INACTIVOS' ? 'selected' : ''}>Inactivos</option></select><button data-act="mi-seguridad" class="px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-extrabold" title="Verificación en dos pasos (2FA) y portal del asegurado">🔐 Seguridad (2FA)</button><button data-act="usr-nuevo" class="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold">+ Nuevo usuario</button>${faltantesPadron().length && (esSuper() || rol() === 'ADMIN') ? `<button data-act="usr-crear-faltantes" class="px-3.5 py-2 rounded-xl bg-cyan-700 text-white text-xs font-extrabold" title="Crea, sin acceso a la app, a los intermediarios activos del padrón que aún no tienen usuario">➕ Crear ${faltantesPadron().length} intermediario(s) del padrón</button>` : ''}</div>
+      <div class="flex flex-wrap items-center gap-2">${selSoc}${buscador('usrQ', 'Buscar nombre, correo o rol...')}<select data-in="usrEst" class="${SEL}"><option value="TODOS">Todos</option><option value="ACTIVOS" ${usrEst === 'ACTIVOS' ? 'selected' : ''}>Activos</option><option value="INACTIVOS" ${usrEst === 'INACTIVOS' ? 'selected' : ''}>Inactivos</option></select><button data-act="mi-seguridad" class="px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-extrabold" title="Verificación en dos pasos (2FA) y portal del asegurado">🔐 Seguridad (2FA)</button><button data-act="usr-nuevo" class="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold">+ Nuevo usuario</button>${faltantesPadron().length && esSuper() ? `<button data-act="usr-crear-faltantes" class="px-3.5 py-2 rounded-xl bg-cyan-700 text-white text-xs font-extrabold" title="Crea, sin acceso a la app, a los intermediarios activos del padrón que aún no tienen usuario">➕ Crear ${faltantesPadron().length} intermediario(s) del padrón</button>` : ''}</div>
     </div>
     <p class="text-[11px] text-slate-500">Los usuarios no se eliminan: se <strong>inactivan</strong>. Inactivar bloquea el acceso a los datos y el inicio de sesión. El SUPERADMIN no puede inactivarse.</p>
     <div class="overflow-x-auto tabla-scroll"><table class="w-full text-left text-xs">
@@ -428,9 +428,10 @@ function paramPadron() {
   if (!ui.sort.pad) lista.sort((a, b) => String(a.nombre).localeCompare(String(b.nombre)));
   const pg = paginar('pad', lista, 50);
   const accion = x => {
-    if (esSuper()) return `<button data-act="pad-ed" data-id="${x.id}" class="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-300 font-bold text-[11px]">✏️ Editar</button>`;
-    if (alcance === 'VINCULAR') return `<button data-act="pad-vincular" data-id="${x.id}" class="px-2.5 py-1 rounded-lg bg-emerald-700 text-white font-bold text-[11px]">🔗 Vincular a mi sociedad</button>`;
-    return '';
+    if (!esSuper()) return '';
+    const bEd = `<button data-act="pad-ed" data-id="${x.id}" class="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-300 font-bold text-[11px]">✏️ Editar</button>`;
+    const bVin = alcance === 'VINCULAR' ? ` <button data-act="pad-vincular" data-id="${x.id}" class="px-2.5 py-1 rounded-lg bg-emerald-700 text-white font-bold text-[11px]">🔗 Vincular a ${escapeHtml(soc ? soc.nombre : 'la sociedad activa')}</button>` : '';
+    return bEd + bVin;
   };
   return `<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-extrabold">🧑‍💼 Padrón de Intermediarios (CS- y AS-) — ${lista.length}</h2><p class="text-xs text-slate-500">${esSuper() ? 'Solo el Superadministrador activa, desactiva y traslada intermediarios entre sociedades.' : 'Ves los intermediarios de tu sociedad. Para agregar uno, busca entre los activos que aún no tienen sociedad.'}</p></div>
@@ -490,11 +491,14 @@ FORMS['usr-habilitar'] = fd => conTarea('usr-hab', async () => {
   S.cat.perfiles = (await fetchAll('perfiles_operativos')); rebuildIndexes(); cerrarModal(); toast('Acceso habilitado: ya puede iniciar sesión.'); render();
 });
 ACC['pad-vincular'] = el => conTarea('pad-vinc', async () => {
-  const { error } = await sb.rpc('vincular_intermediario', { p_id: Number(el.dataset.id) });
+  if (!esSuper() || !S.sociedadId) throw new Error('Solo el Superadministrador vincula intermediarios, con una sociedad activa.');
+  const it0 = S.cat.intermediarios.find(i => String(i.id) === el.dataset.id);
+  if (!it0 || !window.confirm(`¿Vincular a ${mayus(it0.nombre)} (${it0.licencia}) con ${S.sociedad.nombre}?`)) return;
+  const { error } = await sb.rpc('vincular_intermediario', { p_id: Number(el.dataset.id), p_sociedad_id: S.sociedadId });
   if (error) throw new Error(errMsg(error));
   const it = S.cat.intermediarios.find(i => String(i.id) === el.dataset.id);
   if (it) { if (it.tipo === 'CS') it.sociedad_nombre = S.sociedad.nombre; else it.agencia_vinculada = S.sociedad.nombre; }
-  toast('Intermediario vinculado a tu sociedad.');
+  toast('Intermediario vinculado a la sociedad activa.');
 });
 ACC['pad-ed'] = el => {
   // v4.2: el id del padrón es numérico; antes se comparaba con texto y "Vincular" no abría.
