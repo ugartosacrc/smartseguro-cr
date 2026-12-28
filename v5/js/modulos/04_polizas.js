@@ -132,9 +132,10 @@ function modalFichaPoliza(p) {
         <button data-act="pol-cancelar" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-amber-100 text-amber-950 font-bold">${p.cancelada_manual ? '↩ Reactivar póliza' : '⛔ Cancelar póliza…'}</button>
         ${esAdmin() ? `<button data-act="pol-borrar" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold">🗑️ Borrar sin pagos</button>` : ''}
       </div>`;
-  const TABS = [['resumen', 'Resumen'], ['recibos', 'Recibos y pagos'], ['emision', 'Emisión y coberturas'], ['asegurado', 'Asegurado'], ['historial', 'Historial']];
+  const TABS = [['resumen', 'Resumen'], ['recibos', 'Recibos y pagos'], ['emision', 'Emisión y coberturas'], ['condiciones', 'Condiciones'], ['asegurado', 'Asegurado'], ['historial', 'Historial']];
   const cuerpo = tab === 'recibos' ? `${bloqueRecibosVerif(p)}${pagosHtml}`
     : tab === 'emision' ? bloqueEmisionFicha(p)
+    : tab === 'condiciones' ? bloqueCondicionesFicha(p)
     : tab === 'asegurado' ? aseguradoHtml
     : tab === 'historial' ? historialHtml
     : `${datos}${bloqueFechas}${bloqueRt}${bloqueDed}${bloqueCancel}`;
