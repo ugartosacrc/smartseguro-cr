@@ -52,7 +52,7 @@ function emiFecha(s) { const m = String(s || '').match(/(\d{2})\/(\d{2})\/(\d{4}
 function emiMonto(s) {
   let t = String(s || '').replace(/[¢$₡%]|US\$|CRC|USD/g, '').replace(/\s+/g, '').trim();
   if (!t || !/\d/.test(t)) return null;
-  const neg = /^-/.test(t); t = t.replace(/^-/, '');
+  const neg = /^-|^\(.*\)$/.test(t); t = t.replace(/[()-]/g, '');
   const c = t.lastIndexOf(','), d = t.lastIndexOf('.');
   if (c >= 0 && d >= 0) t = c > d ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
   else if (c >= 0) t = /,\d{1,2}$/.test(t) && (t.match(/,/g) || []).length === 1 ? t.replace(',', '.') : t.replace(/,/g, '');
@@ -95,8 +95,67 @@ function emiFormaPago(txt) {
   return null; // bimestral, cuatrimestral u otra: la app no la maneja; se avisa.
 }
 
+// --- Autos (a27): vehículo completo ---
+// Placa completa: «CL 00240438» → CL-240438; «PAR00RJG000» → RJG000.
+function emiPlaca(s) {
+  const c = String(s || '').toUpperCase().trim(), t = c.replace(/\s+/g, '');
+  const par = t.match(/^PAR0*([A-Z0-9]+)$/); if (par) return par[1];
+  const m = c.match(/^([A-Z]{1,3})(?:[\s-]+0*|00+)(\d+)$/); if (m) return `${m[1]}-${m[2]}`;
+  return t;
+}
+// La descripción del bien viene en columnas y los valores largos siguen en el renglón de abajo:
+// cada fragmento pertenece a la etiqueta del renglón más cercano hacia arriba, en su columna.
+function emiBienColumnas(paginas) {
+  const campos = []; let dentro = false;
+  for (const items of paginas || []) {
+    const its = items.slice().sort((a, b) => (Math.abs(b.y - a.y) <= 2.5 ? a.x - b.x : b.y - a.y));
+    const etiquetas = [], sueltos = [];
+    for (const it of its) {
+      const s = String(it.str).replace(/[\u00AD\u2010-\u2015]/g, '-').replace(/\s+/g, ' ').trim(); if (!s) continue;
+      const n = emiNorm(s);
+      if (/DESCRIPCION DEL BIEN ASEGURADO/.test(n)) { dentro = true; continue; }
+      if (/DETALLE DE COBERTURAS/.test(n)) dentro = false;
+      if (!dentro || /^PAGINA \d/.test(n)) continue;
+      // Un fragmento puede traer «valor Etiqueta: valor» o «Etiqueta: valor».
+      s.split(/(?=Clase tarifaria:)/i).forEach((parte, k) => {
+        const m = parte.trim().match(/^([^:]{2,40}):\s*(.*)$/);
+        const x = it.x + k * 0.5;
+        if (m) etiquetas.push({ x, y: it.y, k: m[1].trim(), partes: m[2] ? [{ x, y: it.y, s: m[2] }] : [] });
+        else if (parte.trim()) sueltos.push({ x, y: it.y, s: parte.trim() });
+      });
+    }
+    for (const v of sueltos) {
+      const arriba = etiquetas.filter(e => e.y >= v.y - 2.5 && e.x <= v.x + 1.5);
+      if (!arriba.length) continue;
+      const y = Math.min(...arriba.map(e => e.y));
+      arriba.filter(e => e.y - y <= 2.5).sort((a, b) => b.x - a.x)[0].partes.push(v);
+    }
+    etiquetas.forEach(e => campos.push([e.k, e.partes.sort((a, b) => (Math.abs(b.y - a.y) <= 2.5 ? a.x - b.x : b.y - a.y)).map(p => p.s).join(' ').trim()]));
+  }
+  return campos.filter(([, v]) => v);
+}
+function emiDatosAuto(r) {
+  const val = re => { const p = r.bien.find(([k]) => re.test(emiNorm(k))); return p ? p[1].trim() : null; };
+  const num = re => { const v = val(re); const n = v == null ? NaN : Number(v.replace(/[^\d]/g, '')); return v != null && /\d/.test(v) && Number.isFinite(n) ? n : null; };
+  const d = {
+    marca: val(/^MARCA$/), modelo: val(/^MODELO$/), placa: val(/^PLACA$/) ? emiPlaca(val(/^PLACA$/)) : null, anio: num(/^ANO/),
+    tipo_entidad: val(/^TIPO DE ENTIDAD$/), color: val(/^COLOR$/), serie: val(/^SERIE$/), motor: val(/MOTOR$/), chasis: val(/CHASIS$/),
+    pasajeros: num(/PASAJEROS$/), combustible: val(/^COMBUSTIBLE$/), tipo_vehiculo: val(/^TIPO DE VEHICULO$/), via: val(/^VIA DE CIRCULACION$/),
+    tipo_carga: val(/^TIPO DE CARGA$/), peso: num(/^PESO$/), monto_asegurado: num(/^(MONTO|VALOR) ASEGURADO$/),
+    forma_aseguramiento: val(/^FORMA DE ASEGURAMIENTO$/), clase_tarifaria: val(/^CLASE TARIFARIA$/), conductor: val(/^CONDUCTOR/),
+    coberturas: (r.coberturas || []).filter(c => !/^99\d$/.test(c.codigo)).map(c => {
+      const v = c.valores || [], plata = v.filter(x => /[¢$]/.test(x));
+      const ded = v.filter(x => !/[¢$]/.test(x) && !/^0([.,]0+)?$/.test(x.trim()));
+      if (plata.length >= 4 && emiMonto(plata[plata.length - 2]) > 0) ded.push('mín. ' + plata[plata.length - 2]);
+      return { codigo: c.codigo || '', nombre: c.nombre || '', suma: c.suma == null ? null : c.suma, deducible: ded.join(' · ') || null };
+    })
+  };
+  return d;
+}
+
 // --- Lector principal ---
-function parsearEmisionINS(lineas) {
+// `paginas` (fragmentos con posición) es opcional: con ellas se lee bien el vehículo en columnas.
+function parsearEmisionINS(lineas, paginas) {
   const L = lineas.map(String), N = L.map(emiNorm), todo = N.join('\n');
   const avisos = [];
   const r = { tipo: 'OTRO', producto: '', numero_poliza: '', consecutivo: '', fecha_emision: null, vigencia_desde: null, vigencia_hasta: null,
@@ -158,13 +217,21 @@ function parsearEmisionINS(lineas) {
   const dirTxt = ((cA.dir || cT.dir || [])[1] || '').trim();
   r.asegurado.direccion = /^(todo el pa[ií]s|medio para ser notificado:?)$/i.test(dirTxt) ? '' : dirTxt;
 
-  // Desglose de primas (cuotas con fecha y monto del INS)
+  // Desglose de primas: todas las líneas (a27); las negativas son rebajos de endoso y no son cuotas.
   const iDes = emiIndice(L, /DESGLOSE DE PRIMAS/);
+  r.desglose = []; r.desglose_total = null;
+  let ilegibles = 0;
   if (iDes >= 0) {
+    const MONTO = /\(?\s*(?:[¢$]\s*)?\(?\s*-?\s*(?:[¢$]\s*)?\d[\d.,]*(?: \d{3}(?!\d))*\s*\)?/g;
     for (let i = iDes + 1; i < L.length && i < iDes + 40; i++) {
-      if (/^Totales/i.test(L[i])) { const m = L[i].match(/[¢$]\s?([\d .,]+?)(?:\s{2,}|$)/); if (m && r.prima_anual == null) r.prima_anual = emiMonto(m[1]); break; }
-      const m = L[i].match(/^(\d{2}\/\d{2}\/\d{4})\s+([¢$])\s?([\d.,]+)\s+[¢$]\s?([\d.,]+)/);
-      if (m) { r.cuotas.push({ fecha: emiFecha(m[1]), monto: emiMonto(m[3]), recaudado: emiMonto(m[4]) }); if (!r.moneda) r.moneda = m[2] === '$' ? 'USD' : 'CRC'; }
+      if (/^Totales/i.test(L[i])) { const m = L[i].match(MONTO); if (m) r.desglose_total = emiMonto(m[0]); if (r.prima_anual == null) r.prima_anual = r.desglose_total; break; }
+      const m = L[i].match(/^(\d{2}\/\d{2}\/\d{4})\s+(.*)$/);
+      if (!m) continue;
+      const v = (m[2].match(MONTO) || []).map(emiMonto);
+      if (v.length < 2 || v[0] == null) { ilegibles++; continue; }
+      r.desglose.push({ fecha: emiFecha(m[1]), monto: v[0], recaudado: v[1] ?? 0, saldo: v.length > 2 ? v[2] : null });
+      if (v[0] > 0) r.cuotas.push({ fecha: emiFecha(m[1]), monto: v[0], recaudado: v[1] ?? 0 });
+      if (!r.moneda && /[¢$]/.test(m[2])) r.moneda = /\$/.test(m[2]) ? 'USD' : 'CRC';
     }
   }
   const mTot = emiBuscar(L, /Total prima por cobertura\s+[¢$]\s?([\d .,]+)/i);
@@ -173,8 +240,9 @@ function parsearEmisionINS(lineas) {
   // Bien asegurado / riesgo: pares «Etiqueta: valor» de la sección
   const pares = secc => secc.flatMap(emiPares).filter(([k, v]) => v && !/^Medio para ser notificado/i.test(k));
   if (r.tipo === 'AUT' || /DESCRIPCION DEL BIEN ASEGURADO/.test(todo)) {
-    r.bien = pares(emiSeccion(L, /DESCRIPCION DEL BIEN ASEGURADO/, /DETALLE DE COBERTURAS/));
-    const placa = r.bien.find(([k]) => /^Placa$/i.test(k)); if (placa) r.referencia = placa[1].split(/\s/)[0].toUpperCase();
+    const cols = paginas ? emiBienColumnas(paginas).filter(([k]) => !/^Medio para ser notificado/i.test(k)) : [];
+    r.bien = cols.length ? cols : pares(emiSeccion(L, /DESCRIPCION DEL BIEN ASEGURADO/, /DETALLE DE COBERTURAS/));
+    const placa = r.bien.find(([k]) => /^Placa$/i.test(k)); if (placa) r.referencia = emiPlaca(placa[1]);
   }
   if (/IDENTIFICACION DEL OBJETO/.test(todo)) {
     r.bien = pares(emiSeccion(L, /IDENTIFICACION DEL OBJETO/, /^RUBROS ASEGURADOS|COBERTURAS Y SUMAS/));
@@ -207,6 +275,8 @@ function parsearEmisionINS(lineas) {
       c.suma = r.tipo === 'IMR' ? emiMonto(montos[0]) : (r.tipo === 'VIA' ? emiMonto(montos[0]) : (montos.length >= 2 ? emiMonto(montos[1]) : null));
     });
   }
+
+  r.datos_auto = r.tipo === 'AUT' && r.bien.length ? emiDatosAuto(r) : null;
 
   // Riesgos del Trabajo
   if (r.tipo === 'RT') {
@@ -250,10 +320,11 @@ function parsearEmisionINS(lineas) {
   if (!r.forma_pago) avisos.push({ grave: true, texto: `Forma de pago no reconocida: «${r.forma_pago_texto || 'no viene en el PDF'}».` });
   else if (/CONTADO|UN PAGO/i.test(r.forma_pago_texto)) avisos.push({ grave: false, texto: `Forma de pago «${r.forma_pago_texto}»: se registra como Anual (un solo recibo por la vigencia).` });
   if (r.prima_anual == null && !r.cuotas.length) avisos.push({ grave: true, texto: 'No se encontró la prima.' });
-  if (r.cuotas.length && r.prima_anual != null) {
-    const suma = Math.round(r.cuotas.reduce((s, c) => s + (c.monto || 0), 0) * 100) / 100;
-    if (Math.abs(suma - r.prima_anual) > 1) avisos.push({ grave: false, texto: `La suma del desglose (${suma}) no coincide con la prima total (${r.prima_anual}).` });
-  }
+  // El desglose completo (con negativas) debe cuadrar con el total del documento: si no, falta una línea.
+  const totalDoc = r.desglose_total ?? r.prima_anual;
+  const suma = Math.round(r.desglose.reduce((s, c) => s + c.monto, 0) * 100) / 100;
+  if (ilegibles || (r.desglose.length && totalDoc != null && Math.abs(suma - totalDoc) > 1)) avisos.push({ grave: true, texto: `La suma del desglose (${suma}) no coincide con el total del documento (${totalDoc ?? '—'})${ilegibles ? `; ${ilegibles} línea(s) no se pudieron leer` : ''}.` });
+  if (r.tipo === 'AUT' && !(r.datos_auto && r.datos_auto.clase_tarifaria)) avisos.push({ grave: true, texto: 'No se encontró la clase tarifaria: complétela antes de aplicar.' });
   if (r.cuotas.some(c => c.recaudado > 0)) avisos.push({ grave: false, texto: 'El desglose trae cuotas con prima recaudada: el pago se confirma con el cajero, no con este PDF.' });
   if (r.tipo === 'OTRO') avisos.push({ grave: false, texto: 'Tipo de documento no reconocido: revise los datos con cuidado.' });
   return r;
@@ -267,9 +338,9 @@ async function emiHuella(arrayBuffer) {
 async function leerEmisionPdf(file) {
   if (!/\.pdf$/i.test(file.name || '')) throw new Error('El archivo debe ser un PDF.');
   const buf = await file.arrayBuffer();
-  const lineas = emiLineas(await emiItemsPdf(buf));
+  const paginas = await emiItemsPdf(buf), lineas = emiLineas(paginas);
   if (lineas.length < 10) throw new Error('El PDF no trae texto legible (¿es una imagen escaneada?). Use el PDF que envía el INS.');
-  const r = parsearEmisionINS(lineas);
+  const r = parsearEmisionINS(lineas, paginas);
   r.archivo_nombre = file.name; r.archivo_hash = await emiHuella(buf);
   return r;
 }

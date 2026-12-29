@@ -1,4 +1,10 @@
-const APP_VERSION = 'v5.0.0-a26';
+const APP_VERSION = 'v5.0.0-a27';
+// a27: placa/referencia sin formato (igual que privado.fn_ref_norm de la base): PB-3419 = PB-003419.
+const refNorm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^PAR0*/, '').replace(/^([A-Z]*)0+(?=[0-9])/, '$1');
+function cambioReferencia(numero, antes, ahora) {
+  if (!antes || !ahora || refNorm(antes) === refNorm(ahora)) return null;
+  return `${String(numero).slice(4, 7) === 'AUT' ? 'Cambio de placa' : 'Cambio de referencia'}: ${antes} → ${ahora}`;
+}
 const ESLOGAN_OFICIAL = 'Una administración inteligente y eficiente de la cartera de seguros para el Intermediario';
 const TZ_CR = 'America/Costa_Rica';
 const DEMO_PHONE8 = '88484955';

@@ -161,7 +161,6 @@ async function cargarDatos() {
       } else {
         S.pagos = await fetchAll('pagos', x => f(x).gte('fecha_pago', addMonthsISO(getTodayISO(), -14)));
       }
-      if (!esAsistente) { try { S.saldos = await fetchAll('v_saldo_comisiones_quincena', f); } catch (_) { S.saldos = []; } } else S.saldos = [];
       try {
         const refsRows = await fetchAll(esAsistente ? 'pagos_operativos' : 'pagos', f, 'poliza_id,referencia');
         S.refsAplicadas = new Set(refsRows.map(r => r.referencia));
@@ -380,7 +379,8 @@ async function aplicarImportacion(plan, ownerIdDestino) {
     if (ex && ex.numero_poliza !== f.numeroPoliza) { renombres.push({ id: ex.id, nuevo: f.numeroPoliza }); evento(`Cambio de módulo: ${ex.numero_poliza} → ${f.numeroPoliza}`); }
     const esRT = !!(f.datosExtra && f.datosExtra.rt);
     let referencia = (ex && ex.referencia) || f.referencia || null;
-    if (ex && !esRT && f.referencia && ex.referencia && f.referencia !== ex.referencia) { evento(`Cambio de vehículo: ${ex.referencia} → ${f.referencia}`); referencia = f.referencia; }
+    const cambio = ex && !esRT ? cambioReferencia(f.numeroPoliza, ex.referencia, f.referencia) : null;
+    if (cambio) { evento(cambio); referencia = f.referencia; }
     if (esRT) referencia = f.referencia || referencia;
     if (f._revisarNoRenueva) evento('Revisar: producto marcado «no renueva» aparece en el listado de vencimientos');
     const ownerFinal = f._ownerFinal !== undefined ? f._ownerFinal : (ex ? ex.owner_id : (ownerIdDestino === SIN_ASIGNAR ? null : ownerIdDestino));
@@ -670,16 +670,6 @@ async function recalcularPorDefinir(polizaIds = null, { silencioso = false } = {
   const n = Number(data || 0);
   if (n) { await recargarPagosEnMemoria(); if (!silencioso) toast(`${n} pago(s) recalculados con el % ya definido.`); else toast(`${n} comisión(es) «por definir» recalculadas.`, 'info'); }
   return n;
-}
-// v4.6.0: rebajos (deducciones/anulaciones del INS) y saldo arrastrado por corte, por intermediario y moneda.
-function tarjetaRebajos() {
-  const f = (S.saldos || []).filter(r => Number(r.rebajos_bruto || 0) > 0 || Number(r.saldo_acumulado || 0) < 0 || Number(r.neto_quincena || 0) < 0)
-    .sort((a, b) => String(b.fecha_corte).localeCompare(String(a.fecha_corte))).slice(0, 12);
-  if (!f.length) return '';
-  return `<div class="bg-white rounded-2xl border border-rose-200 p-4 shadow-sm text-xs space-y-2"><div class="font-extrabold uppercase text-rose-900">🔻 Rebajos de comisión y saldo por corte</div>
-    <div class="overflow-x-auto"><table class="w-full text-left"><thead><tr class="text-[10px] uppercase text-slate-500"><th class="py-1">Corte</th><th>Intermediario</th><th>Mon.</th><th class="text-right">Comisión bruta</th><th class="text-right">Rebajos (bruto)</th><th class="text-right">Neto del corte</th><th class="text-right">Saldo acumulado</th></tr></thead><tbody class="divide-y divide-slate-100">
-    ${f.map(r => `<tr><td class="py-1 font-mono">${fmtFecha(r.fecha_corte)}</td><td class="font-bold">${escapeHtml(ownerNombre(r.owner_id))}</td><td>${r.moneda}</td><td class="text-right tabular-nums">${fmtMonto(Number(r.bruto || 0), r.moneda)}</td><td class="text-right tabular-nums text-rose-700">−${fmtMonto(Number(r.rebajos_bruto || 0), r.moneda)}</td><td class="text-right tabular-nums font-bold ${Number(r.neto_quincena) < 0 ? 'text-rose-700' : ''}">${fmtMonto(Number(r.neto_quincena || 0), r.moneda)}</td><td class="text-right tabular-nums font-extrabold ${Number(r.saldo_acumulado) < 0 ? 'text-rose-700' : 'text-emerald-800'}">${fmtMonto(Number(r.saldo_acumulado || 0), r.moneda)}${Number(r.saldo_acumulado) < 0 ? '<div class="text-[10px] font-bold">se arrastra al próximo corte</div>' : ''}</td></tr>`).join('')}
-    </tbody></table></div><p class="text-[10px] text-slate-500">Neto = comisión final de los pagos del corte − rebajos (después del % de administración). Si queda negativo, el saldo pasa al corte siguiente del mismo intermediario y moneda.</p></div>`;
 }
 function avisoComisionesPorDefinir() {
   const l = pagosPorDefinir(), pols = new Set(l.map(p => p.poliza_id)), sinLinea = [...pols].filter(id => { const po = S.polizas.find(x => x.id === id); return po && !po.linea_id; }).length;

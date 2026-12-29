@@ -64,6 +64,7 @@ function secFichaDesdeEmision(r) {
     monto_asegurado: r.tipo === 'RT' && r.rt ? (r.rt.montoAsegurado == null ? null : r.rt.montoAsegurado) : (montoDe(r.bien) ?? (r.viajero ? r.viajero.monto_asegurado : null) ?? null),
     coberturas, bienes
   };
+  if (r.datos_auto) ficha.datos_auto = r.datos_auto;
   if (r.tipo === 'RT' && r.rt) { ficha.tarifa = r.rt.tarifa == null ? null : r.rt.tarifa; ficha.actividad = r.rt.actividad || null; }
   return ficha;
 }
@@ -87,8 +88,9 @@ function secResultadoDesdeEmision(r, opts = {}) {
     emision: {
       linea_id: null, reemplazar_usuario: false,
       cliente: { cedula: r.asegurado.cedula, nombre: r.asegurado.nombre, correo: r.asegurado.correo || null, telefono: r.asegurado.telefonos[0] || null, telefono2: r.asegurado.telefonos[1] || null, direccion: r.asegurado.direccion || null },
-      poliza: { numero_poliza: r.numero_poliza, forma_pago: r.forma_pago, moneda: r.moneda, prima_total: primaRecibo, fecha_emision: r.fecha_emision, vigencia_desde: r.vigencia_desde, vigencia_hasta: r.vigencia_hasta, referencia: r.referencia || null, datos_rt: datosRt },
+      poliza: { numero_poliza: r.numero_poliza, forma_pago: r.forma_pago, moneda: r.moneda, prima_total: primaRecibo, fecha_emision: r.fecha_emision, vigencia_desde: r.vigencia_desde, vigencia_hasta: r.vigencia_hasta, referencia: r.referencia || null, datos_rt: datosRt, ...(r.datos_auto ? { datos_auto: r.datos_auto } : {}) },
       cuotas: (r.cuotas || []).map(c => ({ fecha: c.fecha, monto: c.monto })),
+      desglose: r.desglose || [],
       emision: { tipo: r.tipo, consecutivo: r.consecutivo || null, archivo_nombre: opts.nombrePdf || archivo_nombre || null, archivo_hash: opts.archivoHash || archivo_hash || null, datos }
     }
   };
@@ -97,9 +99,9 @@ function secResultadoDesdeEmision(r, opts = {}) {
 // Lee un PDF (ArrayBuffer) de principio a fin: texto → lector → resultado.
 // Lanza Error si el PDF no sirve; el llamador decide el estado de la solicitud.
 async function secLeerPdf(arrayBuffer, nombrePdf) {
-  const lineas = emiLineas(await emiItemsPdf(arrayBuffer));
+  const paginas = await emiItemsPdf(arrayBuffer), lineas = emiLineas(paginas);
   if (lineas.length < 10) throw new Error('El PDF no trae texto legible.');
-  const r = parsearEmisionINS(lineas);
+  const r = parsearEmisionINS(lineas, paginas);
   const hash = await emiHuella(arrayBuffer);
   return secResultadoDesdeEmision(r, { nombrePdf, archivoHash: hash });
 }

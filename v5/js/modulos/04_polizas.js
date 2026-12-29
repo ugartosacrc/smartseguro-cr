@@ -77,7 +77,7 @@ function modalFichaPoliza(p) {
         <div class="text-slate-600">Recibo al cobro: <strong class="font-mono">${rec.cobro ? `${fmtFecha(rec.cobro.desde)} → ${fmtFecha(rec.cobro.hasta)}` : '—'}</strong>${(!vDesde || !p.fecha_emision) ? '<div class="mt-1 text-amber-900 font-semibold">Completa las fechas que faltan para que los cálculos usen datos confirmados.</div>' : ''}</div>
       </div>`;
   // a17 (Etapa 5): ficha con pestañas. ui.fichaTab se conserva al reabrir la misma póliza.
-  if (ui.fichaPolId !== p.id) { ui.fichaPolId = p.id; ui.fichaTab = 'resumen'; }
+  if (ui.fichaPolId !== p.id) { ui.fichaPolId = p.id; ui.fichaTab = 'resumen'; ui.devPol.delete(p.id); }
   const tab = ui.fichaTab || 'resumen';
   const cabeza = `<div class="p-3.5 rounded-xl border border-slate-200 flex items-center justify-between" style="${av.rowStyle}">
         <div>${asegLogoBadge(p.aseguradora_id, true)}</div>
@@ -93,6 +93,7 @@ function modalFichaPoliza(p) {
         <div class="sm:col-span-2"><span class="text-slate-500">Referencia (placa, plano o bien asegurado):</span> <strong class="font-mono">${escapeHtml(p.referencia || '—')}</strong></div>
         <div><span class="text-slate-500">Próximo Pago / Último Día Pago:</span> <strong class="font-mono">${fmtFecha(p.fecha_vencimiento)} / ${fmtFecha(p.fecha_limite_pago || addBusinessDaysISO(p.fecha_vencimiento, 10))}</strong></div>
         <div><span class="text-slate-500">Prima por recibo:</span> <strong class="font-extrabold">${fmtMonto(p.prima_total, p.moneda)}</strong>${p.confianza === 'CONSOLIDADA' ? ' <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-bold" title="Datos confirmados con un documento del INS">Consolidada</span>' : ''}</div>
+        ${bloqueProximoPago(p)}
       </div>`;
   const bloqueRt = p.datos_rt ? `<div class="p-3 rounded-xl bg-orange-50 border border-orange-200 grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div class="sm:col-span-2 font-extrabold text-orange-950">👷 Riesgos del Trabajo</div>
@@ -121,7 +122,7 @@ function modalFichaPoliza(p) {
         <div class="sm:col-span-2 flex justify-end"><button data-act="cli-ficha" data-id="${c.id}" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-extrabold">Abrir ficha del asegurado</button></div>
       </div>` : '<div class="text-slate-400">La póliza no tiene asegurado vinculado.</div>';
   const historialHtml = `${bloqueCancel}
-      ${(p.historial_estado || []).length ? `<div><div class="font-extrabold text-slate-800 mb-1">Historial de estado (${p.historial_estado.length})</div><ul class="space-y-0.5 pl-4 list-disc text-[11px]">${p.historial_estado.slice().reverse().map(h => `<li>${fmtFecha(h.fecha)} • ${escapeHtml(h.accion)}${h.motivo ? ': ' + escapeHtml(h.motivo) : ''} • ${escapeHtml(h.usuario || '')}</li>`).join('')}</ul></div>` : '<div class="text-slate-400">Sin cambios de estado registrados.</div>'}
+      ${(p.historial_estado || []).length ? `<div><div class="font-extrabold text-slate-800 mb-1">Historial de estado (${p.historial_estado.length})</div><ul class="space-y-0.5 pl-4 list-disc text-[11px]">${p.historial_estado.slice().reverse().map(h => `<li>${fmtFecha(h.fecha)} • ${escapeHtml(h.accion)}${h.motivo ? ': ' + escapeHtml(h.motivo) : ''} • ${escapeHtml(h.usuario || '')}${bloqueDatosAnteriores(h.antes)}</li>`).join('')}</ul></div>` : '<div class="text-slate-400">Sin cambios de estado registrados.</div>'}
       <div class="text-[11px] text-slate-500">El detalle de cada cambio está en Parámetros → Bitácora de actividad.</div>`;
   const botones = `<div class="flex flex-wrap justify-end gap-2">
         ${!p.verificado ? `<button data-act="pol-verificar" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold">✓ Verificar</button>` : (puedeDesbloquearPoliza(p) ? `<button data-act="pol-desbloquear" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold">🔓 Desbloquear</button>` : '')}
@@ -138,7 +139,7 @@ function modalFichaPoliza(p) {
     : tab === 'condiciones' ? bloqueCondicionesFicha(p)
     : tab === 'asegurado' ? aseguradoHtml
     : tab === 'historial' ? historialHtml
-    : `${datos}${bloqueFechas}${bloqueRt}${bloqueDed}${bloqueCancel}`;
+    : `${datos}${bloqueBienAsegurado(p)}${bloqueFechas}${bloqueRt}${bloqueDed}${bloqueCancel}`;
   abrirModal(`Ficha de Póliza — ${p.numero_poliza}`, `
     <div class="space-y-4 text-xs">
       ${cabeza}

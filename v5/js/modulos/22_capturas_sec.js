@@ -34,7 +34,7 @@ const SEC_AYUDA = 'Pide al INS las condiciones particulares de cada póliza. Es 
 async function cargarSec(silencioso) {
   const X = ui.sec, sid = S.sociedadId; if (!sid) return; X.cargando = true; X.error = '';
   try {
-    const cols = 'id,lote_id,poliza_id,owner_id,poliza14,modulo,es_rt,modo,cedula_sec,estado,motivo,intentos,error,version_id,recibo_extra_id,pedido_en,recibido_en,aplicado_en,created_at,updated_at';
+    const cols = 'id,lote_id,poliza_id,owner_id,poliza14,modulo,es_rt,modo,cedula_sec,estado,motivo,intentos,error,version_id,recibo_extra_id,pedido_en,recibido_en,aplicado_en,created_at,updated_at,em_tipo:resultado->emision->emision->>tipo,clase:resultado->emision->poliza->datos_auto->>clase_tarifaria';
     const [filas, lotes, trasl] = await Promise.all([
       fetchAll('sec_solicitudes', x => x.eq('sociedad_id', sid).order('created_at', { ascending: false }).order('id'), cols),
       fetchAll('sec_lotes', x => x.eq('sociedad_id', sid).order('created_at', { ascending: false }).order('id')),
@@ -139,7 +139,7 @@ ACC['sec-recargar'] = () => { invalidarSec(); dispararSec(); render(); };
 
 // ---------- Aplicar ----------
 ACC['sec-aplicar-todo'] = async () => {
-  const ids = secPorAplicar().map(f => f.id); if (!ids.length) throw new Error('No hay condiciones recibidas por aplicar.');
+  const ids = secPorAplicar().filter(f => !secFaltaClase(f)).map(f => f.id); if (!ids.length) throw new Error('No hay condiciones recibidas por aplicar (las de Autos sin clase tarifaria se cargan a mano).');
   const ok = await confirmarAccion({ titulo: 'Aplicar las condiciones recibidas', filas: [['Sociedad activa', sociedadTxt()], ['Solicitudes', String(ids.length)]],
     avisos: ['Cada póliza se actualiza solo si cambió algo; el dueño y el contacto de una póliza existente no cambian.'], check: 'Entendido: aplicar todo lo recibido.', boton: 'Aplicar' });
   if (!ok) return;
@@ -151,6 +151,7 @@ ACC['sec-aplicar-todo'] = async () => {
   });
 };
 ACC['sec-aplicar-uno'] = el => conTarea('sec', async () => {
+  if (secFaltaClase(ui.sec.filas.find(f => f.id === el.dataset.id))) throw new Error('Falta la clase tarifaria: cargue el PDF con «Cargar un PDF a mano» y complétela.');
   const sel = document.querySelector(`[data-sec-owner="${el.dataset.id}"]`);
   const r = await q(sb.rpc('aplicar_condiciones_sec', { p_solicitud: el.dataset.id, p_owner: sel && sel.value ? sel.value : null, p_recibo_extra: null }));
   await cargarDatos(); invalidarVerificacion(); invalidarSec(); ui.secVers.clear();
@@ -159,6 +160,8 @@ ACC['sec-aplicar-uno'] = el => conTarea('sec', async () => {
 
 // ---------- Vista ----------
 const secPol = f => (f.poliza14 || '') + (f.modulo || '');
+// Autos sin clase tarifaria no se aplica desde la cola: se carga el PDF a mano y ahí se completa.
+const secFaltaClase = f => !!f && f.em_tipo === 'AUT' && !f.clase;
 const secFilaPol = f => S.polizas.find(p => p.id === f.poliza_id);
 function secTabla(lista, modo) {
   if (!lista.length) return '<div class="p-8 text-center text-sm text-slate-400">No hay registros en esta pestaña.</div>';

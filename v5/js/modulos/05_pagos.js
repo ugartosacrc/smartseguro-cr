@@ -49,7 +49,6 @@ VISTAS.pagos = () => {
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${tarj('CRC')}${tarj('USD')}</div>
     ${!esAsist() && pagosPorDefinir().length ? avisoComisionesPorDefinir() : ''}
     ${!esAsist() ? barraComisiones(filasOrd) : ''}
-    ${!esAsist() ? tarjetaRebajos() : ''}
     <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto tabla-scroll"><table class="w-full text-left text-xs">
       ${esAsist() ? thSort('pagos', [{ k: 'fecha', l: 'Fecha pago' }, { k: 'poliza', l: 'Póliza / Asegurado' }, { k: 'mov', l: 'Mov. / Ref.' }, { k: 'monto', l: 'Monto Cobrado', right: true }]) : thSort('pagos', [{ k: 'fecha', l: 'Fecha pago' }, { k: 'poliza', l: 'Póliza / Asegurado' }, { k: 'mov', l: 'Mov. / Ref.' }, { k: 'monto', l: 'Prima bruta', right: true }, { k: 'neta', l: 'Prima neta', right: true }, { k: 'comb', l: 'Com. bruta', right: true }, { k: 'neto', l: 'Neto intermediario', right: true }, { k: 'conc', l: 'Conc.' }])}
       <tbody class="divide-y divide-slate-100">
