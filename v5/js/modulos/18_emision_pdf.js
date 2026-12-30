@@ -42,8 +42,7 @@ function emiOwnerSugerido(r) {
 }
 // Bloqueos y advertencias que dependen de la base local (además de los avisos del lector).
 function emiRevision(E) {
-  const r = E.r, claseOk = !!(r.datos_auto && r.datos_auto.clase_tarifaria);
-  const bloqueos = r.avisos.filter(a => a.grave && !(claseOk && /clase tarifaria/i.test(a.texto))).map(a => a.texto), advert = r.avisos.filter(a => !a.grave).map(a => a.texto);
+  const r = E.r, bloqueos = r.avisos.filter(a => a.grave).map(a => a.texto), advert = r.avisos.filter(a => !a.grave).map(a => a.texto);
   const ex = r.numero_poliza ? emiPolizaExistente(r.numero_poliza) : null;
   if (!S.sociedadId) bloqueos.push('Elija primero la sociedad activa.');
   if (E.polizaEsperada) {
@@ -63,7 +62,7 @@ function emiRevision(E) {
   if (!E.confirmado) bloqueos.push('Confirme la sociedad activa y el intermediario destino.');
   const cli = ex ? clienteDe(ex.p) : (E.owner ? S.clientes.find(c => c.owner_id === E.owner && c.cedula === r.asegurado.cedula) : null);
   if (ex && cli && cli.cedula && cli.cedula !== r.asegurado.cedula) advert.push(`El PDF trae el asegurado ${r.asegurado.cedula}; la póliza conserva a ${cli.cedula} (${cli.nombre}). Use «Ceder a otro asegurado» si corresponde.`);
-  if (ex && ex.p.referencia && r.referencia && refNorm(ex.p.referencia) !== refNorm(r.referencia)) advert.push(`La póliza tiene la referencia ${ex.p.referencia} y el PDF trae ${r.referencia}; ${r.tipo === 'AUT' ? 'si el documento es el más nuevo, se usa la del PDF y el cambio queda en el historial' : 'se conserva la de la póliza'}.`);
+  if (ex && ex.p.referencia && r.referencia && String(ex.p.referencia).toUpperCase() !== r.referencia) advert.push(`La póliza tiene la referencia ${ex.p.referencia} y el PDF trae ${r.referencia}; se conserva la de la póliza.`);
   if (ex && ex.p.forma_pago && r.forma_pago && ex.p.forma_pago !== r.forma_pago) advert.push(`Cambia la forma de pago de ${ex.p.forma_pago} a ${r.forma_pago}: los recibos pendientes se rehacen desde hoy; los pagados no se tocan.`);
   const conflictos = [];
   if (ex) {
@@ -162,16 +161,14 @@ function modalEmision() {
       ${fila('Referencia', r.referencia ? `<span class="font-mono">${mayusHtml(r.referencia)}</span>` : '—')}
       ${fila('Cuotas del INS', r.cuotas.length ? `${r.cuotas.length} (fecha y monto del INS mandan)` : '—')}
     </div>
-    ${r.tipo === 'AUT' && r.avisos.some(a => /clase tarifaria/i.test(a.texto)) ? `<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-300"><label class="block font-bold mb-1">Clase tarifaria (cópiela del documento) *</label><input name="emi_clase" data-act-change="emi-campo" value="${escapeHtml((r.datos_auto || {}).clase_tarifaria || '')}" class="${INPUT}"></div>` : ''}
     ${R.conflictos.length ? `<div class="p-2.5 rounded-xl bg-violet-50 border border-violet-300 text-violet-950 space-y-1"><div class="font-extrabold">Datos digitados por un usuario que el PDF contradice</div>${R.conflictos.map(t => `<div>• ${escapeHtml(t)}</div>`).join('')}<label class="flex items-center gap-2 font-bold"><input type="checkbox" name="emi_reempl" data-act-change="emi-campo" ${E.reemplazar ? 'checked' : ''}> Reemplazar con lo del PDF (si no, se conserva lo digitado)</label></div>` : ''}
     <details><summary class="cursor-pointer font-bold text-slate-700">Bien asegurado y coberturas (${r.coberturas.length})</summary><div class="mt-2 space-y-2">${emiTablaPares(r.bien)}${emiTablaCoberturas(r.coberturas, r.moneda)}</div></details>
-    <details><summary class="cursor-pointer font-bold text-slate-700">Desglose de cuotas (${(r.desglose || r.cuotas).length})</summary><div class="mt-2">${emiTablaCuotas(r.desglose || r.cuotas, r.moneda)}</div></details>
+    <details><summary class="cursor-pointer font-bold text-slate-700">Desglose de cuotas (${r.cuotas.length})</summary><div class="mt-2">${emiTablaCuotas(r.cuotas, r.moneda)}</div></details>
     <div class="flex justify-end gap-2 pt-2"><button type="button" data-act="cerrar-modal" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold">Salir sin cambios</button><button type="button" data-act="emi-abrir" ${E.polizaEsperada ? `data-poliza="${E.polizaEsperada}"` : ''} class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold">Elegir otro PDF</button><button ${R.bloqueos.length || ocupado('emision') ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold disabled:opacity-40">Registrar emisión</button></div>
   </form>`, 'max-w-3xl');
 }
 CAMBIOS['emi-campo'] = el => {
   const E = ui.emi; if (!E) return; const f = el.form ? el.form.elements : {};
-  if (f.emi_clase) E.r.datos_auto = { ...(E.r.datos_auto || { coberturas: [] }), clase_tarifaria: f.emi_clase.value.trim() || null };
   if (f.emi_owner) E.owner = f.emi_owner.value;
   if (f.emi_linea) E.linea = f.emi_linea.value;
   E.confirmado = !!(f.emi_conf && f.emi_conf.checked);
@@ -187,9 +184,8 @@ function emiPayload(E) {
     sociedad_id: S.sociedadId, owner_id: ex ? ex.p.owner_id : (E.owner || null), aseguradora_id: asegIns ? asegIns.id : null,
     linea_id: (ex && ex.p.verificado) ? null : (E.linea || null), reemplazar_usuario: !!E.reemplazar,
     cliente: { cedula: r.asegurado.cedula, nombre: r.asegurado.nombre, correo: r.asegurado.correo || null, telefono: r.asegurado.telefonos[0] || null, telefono2: r.asegurado.telefonos[1] || null, direccion: r.asegurado.direccion || null },
-    poliza: { numero_poliza: r.numero_poliza, forma_pago: r.forma_pago, moneda: r.moneda, prima_total: R.pr.monto, fecha_emision: r.fecha_emision, vigencia_desde: r.vigencia_desde, vigencia_hasta: r.vigencia_hasta, referencia: r.referencia || null, datos_rt: datosRt, ...(r.datos_auto ? { datos_auto: r.datos_auto } : {}) },
+    poliza: { numero_poliza: r.numero_poliza, forma_pago: r.forma_pago, moneda: r.moneda, prima_total: R.pr.monto, fecha_emision: r.fecha_emision, vigencia_desde: r.vigencia_desde, vigencia_hasta: r.vigencia_hasta, referencia: r.referencia || null, datos_rt: datosRt },
     cuotas: r.cuotas.map(c => ({ fecha: c.fecha, monto: c.monto })),
-    desglose: r.desglose || [],
     emision: { tipo: r.tipo, consecutivo: r.consecutivo || null, archivo_nombre, archivo_hash, datos }
   };
 }
@@ -244,7 +240,7 @@ function bloqueEmisionFicha(p) {
     ${d.viajero ? `<div class="p-2 rounded-lg bg-slate-50 border border-slate-200">Plan <strong>${escapeHtml(d.viajero.plan || '—')}</strong> • Destino <strong>${mayusHtml(d.viajero.destino || '—')}</strong></div>` : ''}
     <div><div class="font-extrabold text-slate-800 mb-1">Bien asegurado / riesgo</div>${emiTablaPares(d.bien)}</div>
     <div><div class="font-extrabold text-slate-800 mb-1">Coberturas</div>${emiTablaCoberturas(d.coberturas, d.moneda || p.moneda)}</div>
-    <div><div class="font-extrabold text-slate-800 mb-1">Desglose de cuotas del INS</div>${emiTablaCuotas(d.desglose || d.cuotas, d.moneda || p.moneda)}</div>
+    <div><div class="font-extrabold text-slate-800 mb-1">Desglose de cuotas del INS</div>${emiTablaCuotas(d.cuotas, d.moneda || p.moneda)}</div>
     ${(d.observaciones || []).length ? `<div><div class="font-extrabold text-slate-800 mb-1">Observaciones</div>${d.observaciones.map(o => `<div>${mayusHtml(o)}</div>`).join('')}</div>` : ''}
     ${c.length > 1 ? `<details><summary class="cursor-pointer font-bold text-slate-700">Emisiones anteriores (${c.length - 1})</summary><ul class="mt-1 list-disc pl-4">${c.slice(1).map(x => `<li>${fmtFecha(String(x.created_at).slice(0, 10))} • ${escapeHtml(x.numero_poliza)} • ${escapeHtml(x.archivo_nombre || '')}</li>`).join('')}</ul></details>` : ''}
   </div>`;

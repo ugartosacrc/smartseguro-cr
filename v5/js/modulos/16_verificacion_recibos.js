@@ -116,8 +116,7 @@ function bloqueRecibosVerif(p) {
   const V = ui.verif, lista = V.porPol.get(p.id) || [];
   if (!V.cargado) return '<div class="text-[11px] text-slate-500">Leyendo la verificación de los recibos…</div>';
   if (V.error) return `<div class="text-[11px] text-rose-700">No se pudo leer la verificación de recibos: ${escapeHtml(V.error)}</div>`;
-  const devs = devDePoliza(p.id);
-  const filasRec = lista.map(v => {
+  const filas = lista.map(v => {
     const monto = v.monto_confirmado ?? v.monto_esperado;
     const acc = puedeMarcarRecibo(v) ? `<button data-act="rec-marcar" data-id="${v.id}" class="px-2 py-1 rounded-lg bg-emerald-700 text-white text-[10px] font-extrabold">Marcar pago</button>`
       : puedeQuitarMarca(v) ? `<button data-act="rec-quitar" data-id="${v.id}" class="px-2 py-1 rounded-lg border border-slate-300 text-[10px] font-bold">Quitar marca</button>` : '';
@@ -125,10 +124,8 @@ function bloqueRecibosVerif(p) {
       <td class="px-2 py-1.5 font-mono">${fmtFecha(v.vigencia_desde)} → ${fmtFecha(v.vigencia_hasta)}</td>
       <td class="px-2 py-1.5 text-right tabular-nums">${monto == null ? '—' : fmtMonto(monto, v.moneda)}</td>
       <td class="px-2 py-1.5">${etiquetaEstadoRecibo(v)}</td><td class="px-2 py-1.5">${insigniaRecibo(v)}</td><td class="px-2 py-1.5 text-right whitespace-nowrap">${acc}</td></tr>`;
-  });
-  // a27: cada devolución entra como línea negativa en el lugar que le toca por fecha.
-  const filas = devIntercalar(lista, filasRec, devs).join('');
-  return `${bloqueProximoPago(p)}<div><div class="flex items-center justify-between mb-1.5"><div class="font-extrabold text-slate-800">🧾 Recibos y verificación (${lista.length})</div><button data-act="dev-nueva" data-id="${p.id}" class="px-2.5 py-1 rounded-lg border border-orange-300 text-orange-900 text-[10px] font-extrabold">+ Devolución</button></div>
+  }).join('');
+  return `<div><div class="font-extrabold text-slate-800 mb-1.5">🧾 Recibos y verificación (${lista.length})</div>
     <div class="border border-slate-200 rounded-xl overflow-hidden max-h-56 overflow-y-auto"><table class="w-full text-left text-[11px]"><thead class="bg-slate-800 text-white sticky top-0"><tr><th class="px-2 py-1.5">Cuota</th><th class="px-2 py-1.5">Vigencia</th><th class="px-2 py-1.5 text-right">Monto</th><th class="px-2 py-1.5">Estado</th><th class="px-2 py-1.5">Verificación</th><th></th></tr></thead>
     <tbody class="divide-y divide-slate-100">${filas || '<tr><td colspan="6" class="px-3 py-3 text-center text-slate-400">Esta póliza no tiene recibos.</td></tr>'}</tbody></table></div></div>`;
 }

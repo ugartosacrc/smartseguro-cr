@@ -1,4 +1,4 @@
-const APP_VERSION = 'v5.0.0-a27';
+const APP_VERSION = 'v5.0.0-a28';
 // a27: placa/referencia sin formato (igual que privado.fn_ref_norm de la base): PB-3419 = PB-003419.
 const refNorm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^PAR0*/, '').replace(/^([A-Z]*)0+(?=[0-9])/, '$1');
 function cambioReferencia(numero, antes, ahora) {

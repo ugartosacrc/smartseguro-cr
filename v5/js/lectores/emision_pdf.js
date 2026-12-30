@@ -128,7 +128,8 @@ function emiBienColumnas(paginas) {
       const arriba = etiquetas.filter(e => e.y >= v.y - 2.5 && e.x <= v.x + 1.5);
       if (!arriba.length) continue;
       const y = Math.min(...arriba.map(e => e.y));
-      arriba.filter(e => e.y - y <= 2.5).sort((a, b) => b.x - a.x)[0].partes.push(v);
+      // Las etiquetas de una misma fila pueden venir desfasadas unos puntos («Conductor designado» va más arriba).
+      arriba.filter(e => e.y - y <= 8).sort((a, b) => b.x - a.x || a.y - b.y)[0].partes.push(v);
     }
     etiquetas.forEach(e => campos.push([e.k, e.partes.sort((a, b) => (Math.abs(b.y - a.y) <= 2.5 ? a.x - b.x : b.y - a.y)).map(p => p.s).join(' ').trim()]));
   }
