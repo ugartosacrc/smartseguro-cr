@@ -4,7 +4,7 @@
 // datos anteriores. La base valida y guarda; aquí solo se muestra y pide.
 // =====================================================================
 const DEV_TIPO = { ENDOSO: 'Endoso', LIQUIDACION_RT: 'Liquidación RT', CANCELACION: 'Cancelación', TRASLADO: 'Traslado', REVERSA: 'Reversa', OTRO: 'Otro' };
-const DEV_SIT = { PENDIENTE: ['Pendiente de compensar', 'bg-amber-100 text-amber-950'], POR_DEVOLVER: ['Por devolver al asegurado', 'bg-rose-100 text-rose-900'], SALDADO: ['Saldado', 'bg-emerald-100 text-emerald-900'], DEVUELTO: ['Devuelto al asegurado', 'bg-sky-100 text-sky-900'] };
+const DEV_SIT = { PENDIENTE: ['Pendiente de compensar', 'bg-amber-100 text-amber-950'], POR_DEVOLVER: ['Por devolver al asegurado', 'bg-rose-100 text-rose-900'], SALDADO: ['Saldado', 'bg-emerald-100 text-emerald-900'], DEVUELTO: ['Devuelto al asegurado', 'bg-sky-100 text-sky-900'], POR_CONFIRMAR: ['Por confirmar (no se descuenta)', 'bg-violet-100 text-violet-900'], RETENIDO: ['Retenido: decidir', 'bg-rose-100 text-rose-900'] };
 ui.devPol = ui.devPol || new Map(); // poliza_id → filas de fn_devoluciones_poliza | 'cargando' | { error }
 const devEsRT = p => !!p && (/^\d{7,8}$/.test(p.numero_poliza) || !!p.datos_rt);
 const devChip = k => DEV_SIT[k] ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${DEV_SIT[k][1]}">${DEV_SIT[k][0]}</span>` : '';
@@ -35,18 +35,56 @@ function comTablaDevoluciones(lista) {
     <table class="w-full text-left text-xs">${th(['Póliza', 'Fecha', 'Devolución', 'Saldo del crédito', 'Situación', ''])}<tbody class="divide-y divide-slate-100">${creditos.length ? creditos.map(d => `<tr>
       <td class="px-3 py-2">${pol(d)}</td><td class="px-3 py-2 font-mono">${fmtFecha(d.fecha)}</td><td class="px-3 py-2 tabular-nums">${d.monto == null ? '—' : fmtMonto(d.monto, d.moneda)}</td>
       <td class="px-3 py-2 tabular-nums font-bold">${fmtMonto(d.credito_saldo || 0, d.moneda)}</td><td class="px-3 py-2">${devChip(d.credito_situacion)}${d.contrato_hasta ? `<div class="text-[10px] text-slate-500">Contrato hasta ${fmtFecha(d.contrato_hasta)}</div>` : ''}</td>
-      <td class="px-3 py-2 text-right">${!esAdmin() ? '' : d.credito === 'DEVUELTO' ? devBtn('dev-devuelto', d.id, 'Quitar marca') : (d.credito === 'PENDIENTE' && !d.recibo_compensa_id ? devBtn('dev-devuelto', d.id, 'Marcar devuelto') : '')}</td></tr>`).join('') : vacio(6)}</tbody></table>`;
+      <td class="px-3 py-2 text-right space-x-1">${devBotonesCredito(d)}${!esAdmin() || d.credito_situacion === 'RETENIDO' ? '' : d.credito === 'DEVUELTO' ? devBtn('dev-devuelto', d.id, 'Quitar marca') : (d.credito === 'PENDIENTE' && !d.recibo_compensa_id ? devBtn('dev-devuelto', d.id, 'Marcar devuelto') : '')}</td></tr>`).join('') : vacio(6)}</tbody></table>`;
 }
 const devFila = id => { const d = (ui.comis.dev || []).find(x => x.id === id); if (!d) throw new Error('Devolución no encontrada: recargue la pantalla.'); return d; };
-async function devRefrescar(polizaId) { ui.devPol.delete(polizaId); await cargarComisiones(); }
+async function devRefrescar(polizaId) { ui.devPol.delete(polizaId); await cargarComisiones(); await refrescarVerif(); }
 
-ACC['dev-clasificar'] = el => {
+// ---------- v3.39: confirmar un crédito manual y resolver un crédito retenido (ADMIN) ----------
+function devBotonesCredito(d) {
+  if (!esAdmin() || d.credito !== 'PENDIENTE') return '';
+  if (d.credito_situacion === 'RETENIDO') return devBtn('cred-retenido', d.id, 'El pago ya lo usó', 'data-si="1"') + ' ' + devBtn('cred-retenido', d.id, 'No lo usó', 'data-si="0"');
+  if (d.origen === 'CONDICIONES') return '';
+  return devBtn('cred-confirmar', d.id, d.credito_confirmado ? 'Quitar confirmación' : 'Confirmar crédito', `data-si="${d.credito_confirmado ? '0' : '1'}"`);
+}
+ACC['cred-confirmar'] = el => {
+  const d = devFila(el.dataset.id), si = el.dataset.si === '1';
+  abrirModal(`${si ? 'Confirmar crédito' : 'Quitar confirmación'} — ${d.numero_poliza}`, `<form data-form="cred-confirmar" class="space-y-3 text-xs"><input type="hidden" name="id" value="${d.id}"><input type="hidden" name="si" value="${si ? 1 : 0}">
+    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">Devolución del ${fmtFecha(d.fecha)} • saldo ${fmtMonto(d.credito_saldo || 0, d.moneda)}</div>
+    <p>${si ? 'Al confirmar, el crédito se descuenta en avisos, cobro, portal y cajero.' : 'El crédito deja de descontarse hasta que se vuelva a confirmar.'}</p>
+    ${campo('nota', si ? 'Nota (opcional)' : 'Motivo (mínimo 5 caracteres)', { req: !si })}${modalBtns(si ? 'Confirmar crédito' : 'Quitar confirmación')}</form>`);
+};
+FORMS['cred-confirmar'] = fd => conTarea('com-accion', async () => {
+  const d = devFila(fd.get('id')), si = fd.get('si') === '1', nota = String(fd.get('nota') || '').trim();
+  if (!si && nota.length < 5) throw new Error('Indique el motivo (mínimo 5 caracteres).');
+  await q(sb.rpc('confirmar_credito', { p_id: d.id, p_confirma: si, p_nota: nota || null }));
+  cerrarModal(); await devRefrescar(d.poliza_id); toast(si ? 'Crédito confirmado.' : 'Confirmación quitada.');
+});
+ACC['cred-retenido'] = el => {
+  const d = devFila(el.dataset.id), si = el.dataset.si === '1', r = ui.verif.idx.get(d.retenido_recibo_id);
+  abrirModal(`Crédito retenido — ${d.numero_poliza}`, `<form data-form="cred-retenido" class="space-y-3 text-xs"><input type="hidden" name="id" value="${d.id}"><input type="hidden" name="si" value="${si ? 1 : 0}">
+    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">Saldo del crédito ${fmtMonto(d.credito_saldo || 0, d.moneda)}${r ? ` • recibo del ${fmtFecha(r.vigencia_desde)} (${fmtMonto(r.monto_confirmado ?? r.monto_esperado ?? 0, r.moneda)})` : ''}</div>
+    <p class="font-bold">${si ? 'El asegurado pagó ese recibo usando el crédito: el crédito se gasta en él.' : 'El pago no usó el crédito: el crédito pasa a la cuota siguiente.'}</p>
+    ${campo('nota', 'Motivo (mínimo 5 caracteres)', { req: true })}${modalBtns(si ? 'Sí, ya lo usó' : 'No lo usó')}</form>`);
+};
+FORMS['cred-retenido'] = fd => conTarea('com-accion', async () => {
+  const d = devFila(fd.get('id')), si = fd.get('si') === '1', nota = String(fd.get('nota') || '').trim();
+  if (nota.length < 5) throw new Error('Indique el motivo (mínimo 5 caracteres).');
+  await q(sb.rpc('resolver_credito_retenido', { p_id: d.id, p_aplicado: si, p_nota: nota }));
+  cerrarModal(); await devRefrescar(d.poliza_id); toast('Crédito retenido resuelto.');
+});
+
+const DEV_MOTIVO = { REPORTE: 'según el reporte del INS', PRIMA_BAJO: 'la prima bajó dentro del mismo módulo', LINEA_NEGATIVA_CONDICIONES: 'las condiciones traen una línea negativa cercana' };
+ACC['dev-clasificar'] = async el => {
   const d = devFila(el.dataset.id), p = S.polizas.find(x => x.id === d.poliza_id);
+  let sug = null;
+  if (d.estado === 'POR_CLASIFICAR') { try { sug = await q(sb.rpc('fn_sugerencia_devolucion', { p_id: d.id })); } catch (e) { toast('No se pudo leer la sugerencia: ' + errMsg(e), 'warning'); } }
   const tipos = Object.entries(DEV_TIPO).filter(([k]) => k !== 'LIQUIDACION_RT' || devEsRT(p));
   const fija = d.owner_id && d.estado_quincena === 'CERRADA';
   abrirModal(`Clasificar devolución — ${d.numero_poliza}`, `<form data-form="dev-clasificar" class="space-y-3 text-xs"><input type="hidden" name="id" value="${d.id}">
     <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">${fmtFecha(d.fecha)} • prima ${d.prima == null ? '—' : fmtMonto(d.prima, d.moneda)} • comisión ${d.comision == null ? '—' : fmtMonto(d.comision, d.moneda)}${d.contraparte ? ` • contraparte <span class="font-mono">${escapeHtml(d.contraparte)}</span>` : ''}</div>
-    ${selectCampo('tipo', 'Tipo', [['', '— Elija —'], ...tipos], d.tipo || d.tipo_sugerido || '')}
+    ${selectCampo('tipo', 'Tipo', [['', '— Elija —'], ...tipos], d.tipo || d.tipo_sugerido || (sug && sug.sugerido) || '')}
+    ${sug && sug.sugerido ? `<div class="p-2 rounded-lg bg-sky-50 border border-sky-200">Sugerido <strong>${escapeHtml(DEV_TIPO[sug.sugerido] || sug.sugerido)}</strong>: ${escapeHtml(DEV_MOTIVO[sug.motivo] || '')}. Confírmelo antes de guardar.${(sug.cambios || []).filter(x => x.baja).map(x => `<div>${fmtFecha(x.fecha)}: prima ${fmtMonto(x.prima_antes, d.moneda)} → ${fmtMonto(x.prima_ahora, d.moneda)}</div>`).join('')}</div>` : ''}
     ${selectCampo('owner', 'Intermediario que asume el rebajo', [['', '— Elija —'], ...getOwners().map(o => [o.id, mayus(o.nombre)])], d.owner_id || '', !d.owner_id, fija ? 'disabled' : '')}
     ${campo('nota', 'Nota (obligatoria si cambia el intermediario)', { val: d.nota || '' })}
     ${modalBtns('Guardar clasificación')}</form>`);
@@ -88,16 +126,12 @@ function devDePoliza(id) {
   if (c === undefined) { ui.devPol.set(id, 'cargando'); setTimeout(() => devCargarPoliza(id), 0); return []; }
   return Array.isArray(c) ? c : [];
 }
-// Próximo pago = recibo pendiente − crédito pendiente del mismo contrato y moneda.
+// Próximo pago: lo calcula la base (v3.39); aquí solo se muestra.
 function bloqueProximoPago(p) {
-  const devs = devDePoliza(p.id), c = ui.devPol.get(p.id);
-  if (c && c.error) return `<div class="sm:col-span-2 text-rose-700 text-[11px]">No se pudieron leer las devoluciones (el próximo pago podría ser menor): ${escapeHtml(c.error)}</div>`;
-  const pend = devs.filter(d => d.credito_situacion === 'PENDIENTE' && d.moneda === p.moneda && Number(d.credito_saldo) > 0);
-  if (!pend.length) return '';
-  const r = (S.recibos || []).filter(x => x.poliza_id === p.id && x.clase === 'ORDINARIO' && !['PAGADO', 'ANULADO'].includes(x.estado_cobro)).sort((a, b) => String(a.vigencia_desde).localeCompare(String(b.vigencia_desde)))[0];
-  if (!r || r.monto_esperado == null) return '';
-  const cred = roundMoney(pend.reduce((s, d) => s + Number(d.credito_saldo), 0)), neto = roundMoney(Number(r.monto_esperado) - cred);
-  return `<div class="sm:col-span-2 p-2 rounded-lg bg-orange-50 border border-orange-300 text-orange-950">Próximo pago (${fmtFecha(r.vigencia_desde)}): <strong>${fmtMonto(Math.max(neto, 0), p.moneda)}</strong> = recibo ${fmtMonto(r.monto_esperado, p.moneda)} − crédito ${fmtMonto(cred, p.moneda)}${neto < 0 ? ` • quedan ${fmtMonto(-neto, p.moneda)} a favor` : ''}</div>`;
+  if (!cobroListo()) return '';
+  const c = cobroDe(p);
+  if (!(c.credito > 0 || c.cubierto || c.otro || c.situacion === 'REVISAR')) return '';
+  return `<div class="sm:col-span-2 p-2 rounded-lg bg-orange-50 border border-orange-300 text-orange-950">Próximo pago (${fmtFecha(c.venc)}): <div class="inline-block align-top">${htmlCobro(p, c)}</div></div>`;
 }
 function devIntercalar(recibos, filas, devs) {
   const out = filas.map((h, i) => ({ f: String(recibos[i].vigencia_desde || ''), h }));
@@ -128,7 +162,7 @@ FORMS['dev-nueva'] = fd => conTarea('sec', async () => {
   const ok = await confirmarAccion({ titulo: 'Confirmar la devolución', boton: 'Registrar', filas: [['Póliza', escapeHtml(pol.numero_poliza || '')], ['Tipo', DEV_TIPO[p.tipo]], ['Monto', fmtMonto(p.monto, pol.moneda)], ['Fecha', fmtFecha(p.fecha)]], check: 'Confirmo que los datos de la devolución son correctos.' });
   if (!ok) return;
   await q(sb.rpc('registrar_devolucion', { p }));
-  cerrarModal(); ui.devPol.delete(p.poliza_id); ui.comis.cargado = false; toast('Devolución registrada.');
+  cerrarModal(); ui.devPol.delete(p.poliza_id); ui.comis.cargado = false; await refrescarVerif(); toast('Devolución registrada.');
   if (pol.id) modalFichaPoliza(pol);
 });
 ACC['dev-anular'] = el => {
@@ -139,7 +173,7 @@ FORMS['dev-anular'] = fd => conTarea('sec', async () => {
   const motivo = String(fd.get('motivo') || '').trim(); if (motivo.length < 5) throw new Error('Indique el motivo (mínimo 5 caracteres).');
   await q(sb.rpc('anular_devolucion', { p_id: fd.get('id'), p_motivo: motivo }));
   const id = fd.get('pol'), pol = S.polizas.find(x => x.id === id);
-  cerrarModal(); ui.devPol.delete(id); ui.comis.cargado = false; toast('Devolución anulada.');
+  cerrarModal(); ui.devPol.delete(id); ui.comis.cargado = false; await refrescarVerif(); toast('Devolución anulada.');
   if (pol) modalFichaPoliza(pol);
 });
 

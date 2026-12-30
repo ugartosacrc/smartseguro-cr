@@ -74,7 +74,7 @@ function insigniaRecibo(v) {
 const EST_REC_CLS = {
   PROGRAMADO: 'bg-slate-100 text-slate-700', AL_COBRO: 'bg-amber-100 text-amber-900', EN_GRACIA: 'bg-orange-100 text-orange-900', EN_MORA: 'bg-rose-100 text-rose-800',
   DEDUCCION_PENDIENTE: 'bg-cyan-100 text-cyan-900', PAGADO: 'bg-emerald-100 text-emerald-900', PAGADO_MANUAL: 'bg-teal-100 text-teal-900', PAGADO_INFERIDO: 'bg-sky-100 text-sky-900',
-  HISTORICO: 'bg-slate-200 text-slate-700', ANULADO: 'bg-slate-200 text-slate-500'
+  HISTORICO: 'bg-slate-200 text-slate-700', CUBIERTO_CREDITO: 'bg-orange-100 text-orange-900', ANULADO: 'bg-slate-200 text-slate-500'
 };
 function textoEstadoRecibo(v) {
   switch (v.estado_efectivo) {
@@ -87,6 +87,7 @@ function textoEstadoRecibo(v) {
     case 'PAGADO_MANUAL': return v.manual_tipo === 'DEDUCCION' ? 'Pagado por deducción' : 'Pago por otro medio';
     case 'PAGADO_INFERIDO': return 'Pagado (inferido por comisión)';
     case 'HISTORICO': return 'Histórico';
+    case 'CUBIERTO_CREDITO': return 'Cubierto por crédito';
     case 'ANULADO': return 'Anulado';
     default: return String(v.estado_efectivo || '—');
   }
@@ -108,7 +109,7 @@ function celdaReciboActual(p) {
 const insigniaDePago = pago => { const v = ui.verif.porPago.get(pago.id); return v ? `<div class="mt-0.5 flex flex-wrap items-center gap-1">${etiquetaEstadoRecibo(v)}${insigniaRecibo(v)}</div>` : ''; };
 
 // ---------- Permisos y marcas manuales ----------
-const puedeMarcarRecibo = v => !!v && v.estado_cobro !== 'ANULADO' && !v.pago_id && !v.v_manual && !esAsist() && (esAdmin() || (rol() === 'AGENTE' && v.owner_id === S.perfil.id));
+const puedeMarcarRecibo = v => !!v && v.estado_cobro !== 'ANULADO' && v.estado_efectivo !== 'CUBIERTO_CREDITO' && !v.pago_id && !v.v_manual && !esAsist() && (esAdmin() || (rol() === 'AGENTE' && v.owner_id === S.perfil.id));
 const puedeQuitarMarca = v => !!v && v.v_manual && !esAsist() && (esAdmin() || (rol() === 'AGENTE' && v.owner_id === S.perfil.id));
 
 // Bloque «Recibos y verificación» de la ficha de la póliza
@@ -116,16 +117,20 @@ function bloqueRecibosVerif(p) {
   const V = ui.verif, lista = V.porPol.get(p.id) || [];
   if (!V.cargado) return '<div class="text-[11px] text-slate-500">Leyendo la verificación de los recibos…</div>';
   if (V.error) return `<div class="text-[11px] text-rose-700">No se pudo leer la verificación de recibos: ${escapeHtml(V.error)}</div>`;
-  const filas = lista.map(v => {
-    const monto = v.monto_confirmado ?? v.monto_esperado;
+  const devs = devDePoliza(p.id);
+  const filasRec = lista.map(v => {
+    const monto = recNeto(v), cred = Number(v.credito_aplicado || 0);
+    const detCred = v.credito_situacion === 'REVISAR' ? CRED_SIT.REVISAR : cred > 0 ? `recibo ${fmtMonto(v.monto_bruto, v.moneda)} − crédito ${fmtMonto(cred, v.moneda)}${v.credito_situacion === 'ESTIMADO' ? ' (estimado)' : ''}` : '';
     const acc = puedeMarcarRecibo(v) ? `<button data-act="rec-marcar" data-id="${v.id}" class="px-2 py-1 rounded-lg bg-emerald-700 text-white text-[10px] font-extrabold">Marcar pago</button>`
       : puedeQuitarMarca(v) ? `<button data-act="rec-quitar" data-id="${v.id}" class="px-2 py-1 rounded-lg border border-slate-300 text-[10px] font-bold">Quitar marca</button>` : '';
     return `<tr class="${v.estado_efectivo === 'ANULADO' ? 'opacity-60' : ''}"><td class="px-2 py-1.5 text-center">${escapeHtml(v.numero_cuota ?? '')}</td>
       <td class="px-2 py-1.5 font-mono">${fmtFecha(v.vigencia_desde)} → ${fmtFecha(v.vigencia_hasta)}</td>
-      <td class="px-2 py-1.5 text-right tabular-nums">${monto == null ? '—' : fmtMonto(monto, v.moneda)}</td>
+      <td class="px-2 py-1.5 text-right tabular-nums">${monto == null ? '—' : fmtMonto(monto, v.moneda)}${detCred ? `<div class="text-[10px] text-orange-800">${escapeHtml(detCred)}</div>` : ''}</td>
       <td class="px-2 py-1.5">${etiquetaEstadoRecibo(v)}</td><td class="px-2 py-1.5">${insigniaRecibo(v)}</td><td class="px-2 py-1.5 text-right whitespace-nowrap">${acc}</td></tr>`;
-  }).join('');
-  return `<div><div class="font-extrabold text-slate-800 mb-1.5">🧾 Recibos y verificación (${lista.length})</div>
+  });
+  // a27: cada devolución entra como línea negativa en el lugar que le toca por fecha.
+  const filas = devIntercalar(lista, filasRec, devs).join('');
+  return `${bloqueProximoPago(p)}<div><div class="flex items-center justify-between mb-1.5"><div class="font-extrabold text-slate-800">🧾 Recibos y verificación (${lista.length})</div><button data-act="dev-nueva" data-id="${p.id}" class="px-2.5 py-1 rounded-lg border border-orange-300 text-orange-900 text-[10px] font-extrabold">+ Devolución</button></div>
     <div class="border border-slate-200 rounded-xl overflow-hidden max-h-56 overflow-y-auto"><table class="w-full text-left text-[11px]"><thead class="bg-slate-800 text-white sticky top-0"><tr><th class="px-2 py-1.5">Cuota</th><th class="px-2 py-1.5">Vigencia</th><th class="px-2 py-1.5 text-right">Monto</th><th class="px-2 py-1.5">Estado</th><th class="px-2 py-1.5">Verificación</th><th></th></tr></thead>
     <tbody class="divide-y divide-slate-100">${filas || '<tr><td colspan="6" class="px-3 py-3 text-center text-slate-400">Esta póliza no tiene recibos.</td></tr>'}</tbody></table></div></div>`;
 }
@@ -134,7 +139,7 @@ ACC['rec-marcar'] = el => {
   const v = ui.verif.idx.get(el.dataset.id); if (!puedeMarcarRecibo(v)) throw new Error('No puede marcar este recibo.');
   const ded = v.forma_pago === 'Deducción';
   abrirModal(`Marcar pago — póliza ${v.numero_poliza}`, `<form data-form="rec-marcar" class="space-y-3 text-xs"><input type="hidden" name="id" value="${v.id}">
-    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">Recibo del <strong class="font-mono">${fmtFecha(v.vigencia_desde)} → ${fmtFecha(v.vigencia_hasta)}</strong> • ${fmtMonto(v.monto_confirmado ?? v.monto_esperado ?? 0, v.moneda)}</div>
+    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">Recibo del <strong class="font-mono">${fmtFecha(v.vigencia_desde)} → ${fmtFecha(v.vigencia_hasta)}</strong> • ${fmtMonto(recNeto(v) ?? 0, v.moneda)}</div>
     <div class="space-y-1.5"><div class="font-bold text-slate-700">Tipo de marca *</div>
       ${ded ? '<label class="flex items-center gap-2"><input type="radio" name="tipo" value="DEDUCCION" checked> Pagado por deducción</label>' : ''}
       <label class="flex items-center gap-2"><input type="radio" name="tipo" value="OTRO_MEDIO" ${ded ? '' : 'checked'}> Pago por otro medio</label></div>
@@ -196,7 +201,7 @@ ACC['quitar-filtro-agente'] = () => { ui.f.agente = 'TODOS'; ui.pagina = {}; ren
 // ---------- Tablero (se lee de v_tablero_recibos) ----------
 const NUM = v => Number(v || 0);
 const TAB_CAMPOS = ['recibos', 'monto_total', 'n_pagado_cajero', 'm_pagado_cajero', 'n_pagado_manual', 'm_pagado_manual', 'n_pagado_inferido', 'm_pagado_inferido', 'n_por_vencer', 'm_por_vencer',
-  'n_en_gracia', 'm_en_gracia', 'n_en_mora', 'm_en_mora', 'n_deduccion_pendiente', 'm_deduccion_pendiente', 'n_verif_completa', 'n_verif_incompleta', 'n_historico', 'n_comision_pagada', 'comision_pagada_ins'];
+  'n_en_gracia', 'm_en_gracia', 'n_en_mora', 'm_en_mora', 'n_cubierto_credito', 'm_cubierto_credito', 'n_deduccion_pendiente', 'm_deduccion_pendiente', 'n_verif_completa', 'n_verif_incompleta', 'n_historico', 'n_comision_pagada', 'comision_pagada_ins'];
 function ownerCoincide(ownerId) {
   const a = F('agente', 'TODOS');
   if (!esAdmin() || a === 'TODOS') return true;      // los demás roles ya vienen filtrados por la base
@@ -246,7 +251,7 @@ ACC['verif-incompletas'] = () => {
   abrirModal(`Recibos incompletos — ${mes}/${anio} (${lista.length})`, `<div class="space-y-2 text-xs">
     <div class="max-h-[60vh] overflow-auto border border-slate-200 rounded-xl"><table class="w-full text-left text-[11px]"><thead class="bg-slate-800 text-white sticky top-0"><tr><th class="px-2 py-1.5">Póliza</th><th class="px-2 py-1.5">Recibo</th><th class="px-2 py-1.5 text-right">Monto</th><th class="px-2 py-1.5">Estado</th><th class="px-2 py-1.5">Falta</th></tr></thead>
     <tbody class="divide-y divide-slate-100">${lista.slice(0, 300).map(v => `<tr><td class="px-2 py-1.5 font-mono"><button data-act="pol-ficha" data-id="${v.poliza_id}" class="font-bold hover:underline">${escapeHtml(v.numero_poliza)}</button>${polId.get(v.poliza_id) ? `<div class="font-sans text-[10px] text-slate-500">${mayusHtml(clienteDe(polId.get(v.poliza_id)).nombre || '')}</div>` : ''}</td>
-      <td class="px-2 py-1.5 font-mono">${fmtFecha(v.vigencia_desde)}</td><td class="px-2 py-1.5 text-right tabular-nums">${fmtMonto(v.monto_confirmado ?? v.monto_esperado ?? 0, v.moneda)}</td><td class="px-2 py-1.5">${etiquetaEstadoRecibo(v)}</td>
+      <td class="px-2 py-1.5 font-mono">${fmtFecha(v.vigencia_desde)}</td><td class="px-2 py-1.5 text-right tabular-nums">${fmtMonto(recNeto(v) ?? 0, v.moneda)}</td><td class="px-2 py-1.5">${etiquetaEstadoRecibo(v)}</td>
       <td class="px-2 py-1.5">${escapeHtml((v.faltan || []).filter(x => !(esAsist() && /comisi/i.test(x))).join(' · '))}</td></tr>`).join('') || '<tr><td colspan="5" class="px-3 py-4 text-center text-slate-400">No hay recibos incompletos.</td></tr>'}</tbody></table></div>
     ${lista.length > 300 ? `<div class="text-slate-500">Se muestran 300 de ${lista.length}.</div>` : ''}
     <div class="flex justify-end"><button data-act="cerrar-modal" class="px-4 py-2 rounded-xl bg-slate-900 text-white font-extrabold">Cerrar</button></div></div>`, 'max-w-3xl');

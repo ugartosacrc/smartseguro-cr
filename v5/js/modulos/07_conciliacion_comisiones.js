@@ -19,6 +19,7 @@ const COM_TABS = {
   DESCARTADO: ['Descartadas', 'bg-slate-200 text-slate-800'],
   FUERA: ['Fuera de cartera / sin recibo', 'bg-fuchsia-100 text-fuchsia-900'],
   REBAJOS: ['Rebajos de póliza', 'bg-orange-100 text-orange-900'],
+  DEVOLUCIONES: ['Devoluciones y créditos', 'bg-orange-100 text-orange-900'],
   ESPERADAS: ['Esperadas no pagadas', 'bg-sky-100 text-sky-900'],
   LIQUIDACION: ['Liquidación', 'bg-teal-100 text-teal-900']
 };
@@ -40,8 +41,9 @@ async function cargarComisiones() {
     c.pend = await fetchAll('v_comisiones_pendientes', x => f(x).order('fec_pagado').order('numero_poliza'));
     try { c.liq = await fetchAll('v_liquidacion_comisiones', x => f(x)); } catch (_) { c.liq = []; }
     try { c.esp = await fetchAll('v_comisiones_esperadas_no_pagadas', x => f(x).order('fecha_pago')); } catch (_) { c.esp = []; }
+    try { c.dev = await fetchAll('v_devoluciones', x => f(x).order('fecha', { ascending: false }).order('id')); c.devError = ''; } catch (e) { c.dev = []; c.devError = errMsg(e); }
     c.sociedad = S.sociedadId;
-  } catch (e) { c.error = errMsg(e); c.conc = []; c.band = []; c.pend = []; c.liq = []; c.esp = []; c.sociedad = S.sociedadId; }
+  } catch (e) { c.error = errMsg(e); c.conc = []; c.band = []; c.pend = []; c.liq = []; c.esp = []; c.dev = []; c.sociedad = S.sociedadId; }
   finally { c.cargado = true; c.cargando = false; c.sel.clear(); render(); }
 }
 async function refrescarTrasComisiones() {
@@ -206,6 +208,7 @@ const COM_AYUDA = {
   FUERA: 'Líneas del INS cuya póliza o recibo no está en la cartera. Quedan guardadas y se ligan solas cuando se cargue la póliza o el vencimiento.',
   REBAJOS: 'Rebajos (D) sin línea de cobro: se descuentan de la póliza en la liquidación de la quincena.',
   ESPERADAS: 'Recibos pagados por el asegurado cuya comisión aún no aparece en un reporte del INS cargado.',
+  DEVOLUCIONES: 'Rebajos sin cobro de los reportes (se clasifican aquí) y créditos a favor del asegurado. Se muestran todas las quincenas. La comisión ya se rebaja en la liquidación: clasificar no la resta otra vez.',
   LIQUIDACION: 'Solo cuenta lo aprobado: comisión bruta − rebajos, menos el % de administración del intermediario.'
 };
 // Quincena abierta: «Aprobado a hoy» (neto aprobado: pagado − rebajos); el total oficial del INS llega al cerrar.
@@ -217,7 +220,7 @@ function comTarjetaPagado(conc, mon) {
   const k = mon.toLowerCase();
   if (conc.estado === 'CERRADA') return `<div class="text-[10px] font-bold uppercase text-slate-500">Pagado por el INS (${mon})</div><div class="font-black tabular-nums">${fmtMonto(conc['total_neto_' + k] || 0, mon)}</div><div class="text-slate-500">bruto ${fmtMonto(conc['total_bruto_' + k], mon)} − deducciones ${fmtMonto(conc['total_deducciones_' + k], mon)}</div>`;
   const a = comAprobadoHoy(conc, mon);
-  return `<div class="text-[10px] font-bold uppercase text-slate-500">Aprobado a hoy (${mon})</div><div class="font-black tabular-nums">${fmtMonto(roundMoney(a.bruto - a.rebajos), mon)}</div><div class="text-slate-500">${a.n} recibo(s) • el total oficial del INS llega al cerrar la quincena</div>`;
+  return `<div class="text-[10px] font-bold uppercase text-slate-500">Aprobado a hoy (${mon})</div><div class="font-black tabular-nums">${fmtMonto(roundMoney(a.bruto + a.rebajos), mon)}</div><div class="text-slate-500">${a.n} recibo(s) • el total oficial del INS llega al cerrar la quincena</div>`;
 }
 
 VISTAS.conciliacion_comisiones = () => {
@@ -229,7 +232,7 @@ VISTAS.conciliacion_comisiones = () => {
   const band = comFiltrar(c.band || [], busq), pend = comFiltrar(c.pend || [], busq), liq = comFiltrar(c.liq || [], x => x.intermediario || ''), esp = comFiltrar((c.esp || []).map(x => ({ ...x, conciliacion_id: null })), busq);
   const porTab = {}; Object.keys(COM_TABS).forEach(k => { porTab[k] = []; });
   band.forEach(g => { porTab[comTabDe(g)].push(g); });
-  porTab.FUERA = pend.filter(x => x.estado !== 'REBAJO_POLIZA'); porTab.REBAJOS = pend.filter(x => x.estado === 'REBAJO_POLIZA'); porTab.ESPERADAS = esp; porTab.LIQUIDACION = liq;
+  porTab.FUERA = pend.filter(x => x.estado !== 'REBAJO_POLIZA'); porTab.REBAJOS = pend.filter(x => x.estado === 'REBAJO_POLIZA'); porTab.ESPERADAS = esp; porTab.LIQUIDACION = liq; porTab.DEVOLUCIONES = devLista();
   const tab = COM_TABS[c.tab] ? c.tab : 'DIFERENCIA';
   const filtros = `${btnAyuda('conciliacion')}
     <select data-in="comCon" class="${SEL}">${(c.conc || []).length ? '' : '<option value="">Sin quincenas cargadas</option>'}<option value="TODAS" ${conId === 'TODAS' ? 'selected' : ''}>Todas las quincenas</option>${(c.conc || []).map(x => `<option value="${x.id}" ${conId === x.id ? 'selected' : ''}>${comQuincenaTxt(x)} — ${x.estado === 'CERRADA' ? 'cerrada' : 'en revisión'}</option>`).join('')}</select>
@@ -242,9 +245,10 @@ VISTAS.conciliacion_comisiones = () => {
   let cuerpo;
   if (!cargaOk) cuerpo = '<div class="p-10 text-center text-sm text-slate-500">Leyendo las conciliaciones de comisiones desde la base…</div>';
   else if (c.error) cuerpo = `<div class="p-6 text-center text-sm text-rose-800">No se pudo leer: ${escapeHtml(c.error)}<div class="mt-3"><button data-act="com-recargar" class="px-3 py-2 rounded-xl bg-slate-800 text-white text-xs font-extrabold">Reintentar lectura</button></div></div>`;
-  else if (!(c.conc || []).length && tab !== 'ESPERADAS') cuerpo = '<div class="p-10 text-center text-sm text-slate-500">Todavía no hay quincenas cargadas. Cargue el reporte «COMISIONES I Q» o «II Q» del INS (.xlsx) con el botón de arriba.</div>';
+  else if (!(c.conc || []).length && tab !== 'ESPERADAS' && tab !== 'DEVOLUCIONES') cuerpo = '<div class="p-10 text-center text-sm text-slate-500">Todavía no hay quincenas cargadas. Cargue el reporte «COMISIONES I Q» o «II Q» del INS (.xlsx) con el botón de arriba.</div>';
   else if (tab === 'FUERA' || tab === 'REBAJOS') cuerpo = comTablaPendientes(porTab[tab], tab);
   else if (tab === 'ESPERADAS') cuerpo = comTablaEsperadas(porTab.ESPERADAS);
+  else if (tab === 'DEVOLUCIONES') cuerpo = comTablaDevoluciones(porTab.DEVOLUCIONES);
   else if (tab === 'LIQUIDACION') cuerpo = comTablaLiquidacion(porTab.LIQUIDACION);
   else cuerpo = comTablaGrupos(porTab[tab], tab);
 
@@ -360,8 +364,12 @@ ACC['com-descartar'] = () => comResolver('DESCARTAR', 'Descartar seleccionadas',
 ACC['com-cerrar'] = async () => {
   const c = ui.comis, conId = comConId(), conc = (c.conc || []).find(x => x.id === conId); if (!conc || conc.estado !== 'EN_REVISION') return;
   const pend = (c.band || []).filter(g => g.conciliacion_id === conc.id && g.estado_resolucion === 'PENDIENTE').length;
+  const sinInterm = (c.dev || []).filter(d => d.conciliacion_id === conc.id && d.estado !== 'ANULADA' && !d.owner_id).length;
+  const avisos = [];
+  if (pend) avisos.push(`Quedan ${pend} recibo(s) por resolver: la base no permitirá cerrar.`);
+  if (sinInterm) avisos.push(`Quedan ${sinInterm} devolución(es) sin intermediario: elíjalo en «Devoluciones y créditos» antes de cerrar.`);
   const ok = await confirmarAccion({ titulo: `Cerrar ${comQuincenaTxt(conc)}`, boton: 'Cerrar quincena', color: 'bg-emerald-700',
-    filas: [['Sociedad activa', sociedadTxt()], ['Quincena', comQuincenaTxt(conc)], ['Recibos pendientes de resolver', pend]], avisos: pend ? [`Quedan ${pend} recibo(s) por resolver: la base no permitirá cerrar.`] : [],
+    filas: [['Sociedad activa', sociedadTxt()], ['Quincena', comQuincenaTxt(conc)], ['Recibos pendientes de resolver', pend]], avisos,
     check: 'Confirmo que la quincena está revisada. Una quincena cerrada no admite más cambios.' });
   if (!ok) return;
   await conTarea('com-accion', async () => {

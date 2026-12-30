@@ -57,8 +57,8 @@ function calcularDatosReporte() {
           Dias_Para_Cancelacion: life.diasRestantes30 >= 999 ? 'Deducción' : life.diasRestantes30, Estatus: life.estatus, Poliza: p.numero_poliza,
           Aseguradora: av.corto, Asegurado: cli.nombre || '—', Contacto: cli.nombre_contacto || '—',
           Telefono: cli.telefono || 'Sin teléfono', Intermediario: ownerNombre(p.owner_id),
-          Vencimiento: fmtFecha(p.fecha_vencimiento), Limite_Pago: fmtFecha(p.fecha_limite_pago || addBusinessDaysISO(p.fecha_vencimiento, 10)),
-          Moneda: p.moneda, Prima_Bruta: roundMoney(p.prima_total || 0)
+          Vencimiento: fmtFecha(cobroDe(p).venc), Limite_Pago: fmtFecha(cobroDe(p).limite),
+          Moneda: p.moneda, Prima_Bruta: roundMoney(p.prima_total || 0), Credito_Aplicado: roundMoney(cobroDe(p).credito), Monto_A_Cobrar: roundMoney(cobroDe(p).monto)
         };
       });
     return { titulo: 'Morosidad y Riesgo de Cancelación (Ventana Legal 30 Días)', rows };

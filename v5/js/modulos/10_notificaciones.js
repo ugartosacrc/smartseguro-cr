@@ -43,7 +43,9 @@ function mensajeConsolidado(cli, pols, tipo) {
     VENCIDA: en ? `Hello ${destinatario}, from ${soc} we notify you that the final payment date has passed for your policy(ies)${refAseg}. ${firma} They can still be reinstated if paid within 30 days of the due date:` : `Estimado(a) ${destinatario}, de parte de ${soc} le notificamos que se superó la fecha límite de pago de su(s) póliza(s)${refAseg}. ${firma} Aún pueden rehabilitarse si se paga dentro de los 30 días posteriores al vencimiento:`,
     CANCELADA: en ? `Hello ${destinatario}, from ${soc} we notify you that the legal grace period has expired and the following policy(ies)${refAseg} are now CANCELLED due to non-payment. ${firma} Please contact us to issue a new policy:` : `Estimado(a) ${destinatario}, de parte de ${soc} le notificamos que venció el plazo legal y la(s) siguiente(s) póliza(s)${refAseg} se encuentra(n) CANCELADA(S) por falta de pago. ${firma} Contáctenos para emitir una póliza nueva:`
   };
-  const L = pols.map((p, i) => { const usd = p.moneda === 'USD' ? ` (${fmtMonto(p.prima_total * tcv, 'CRC')})` : ''; return en ? `${i + 1}) Policy: ${p.numero_poliza} (${asegNombre(p.aseguradora_id)}) | Amount: ${fmtMonto(p.prima_total, p.moneda)}${usd} | Due: ${fmtFecha(p.fecha_vencimiento)} | Final payment date: ${fmtFecha(p.fecha_limite_pago || addBusinessDaysISO(p.fecha_vencimiento, 10))}` : `${i + 1}) Póliza: ${p.numero_poliza} (${asegNombre(p.aseguradora_id)}) | Monto: ${fmtMonto(p.prima_total, p.moneda)}${usd} | Vencimiento: ${fmtFecha(p.fecha_vencimiento)} | Último día para pagar: ${fmtFecha(p.fecha_limite_pago || addBusinessDaysISO(p.fecha_vencimiento, 10))}`; }).join('\n');
+  const L = pols.map((p, i) => { const c = cobroDe(p), usd = p.moneda === 'USD' ? ` (${fmtMonto(c.monto * tcv, 'CRC')})` : '';
+    const cred = c.credito > 0 ? (en ? ` (receipt ${fmtMonto(c.bruto, p.moneda)} − credit ${fmtMonto(c.credito, p.moneda)}${c.situacion === 'ESTIMADO' ? '; estimated, subject to INS confirmation' : ''})`
+      : ` (recibo ${fmtMonto(c.bruto, p.moneda)} − crédito ${fmtMonto(c.credito, p.moneda)}${c.situacion === 'ESTIMADO' ? '; estimado, sujeto a confirmación del INS' : ''})`) : ''; return en ? `${i + 1}) Policy: ${p.numero_poliza} (${asegNombre(p.aseguradora_id)}) | Amount: ${fmtMonto(c.monto, p.moneda)}${usd}${cred} | Due: ${fmtFecha(c.venc)} | Final payment date: ${fmtFecha(c.limite)}` : `${i + 1}) Póliza: ${p.numero_poliza} (${asegNombre(p.aseguradora_id)}) | Monto: ${fmtMonto(c.monto, p.moneda)}${usd}${cred} | Vencimiento: ${fmtFecha(c.venc)} | Último día para pagar: ${fmtFecha(c.limite)}`; }).join('\n');
   const bancos = tipo === 'CANCELADA' ? '' : [...new Set(pols.map(p => p.aseguradora_id))].map(a => bloqueMediosPago(a, dueno, en)).join('\n');
   return `${H[tipo]}\n\n${L}\n${bancos}`;
 }
@@ -52,12 +54,12 @@ function polizasEtapa(tipo) {
   return polVisibles().filter(p => {
     const l = calcularCicloVida(p, hoy);
     if (l.code !== tipo) return false;
-    if (tipo === 'CANCELADA' && (p.cancelada_manual || diffDaysISO(p.fecha_vencimiento, hoy) > 60)) return false;
+    if (tipo === 'CANCELADA' && (p.cancelada_manual || diffDaysISO(cobroDe(p).venc, hoy) > 60)) return false;
     const c = clienteDe(p), nv = F('notVer', 'TODOS');
     if (nv === 'SI' && !contactoOk(c)) return false;
     if (nv === 'NO' && contactoOk(c)) return false;
     return !q || normalizeTextKey(p.numero_poliza + ' ' + c.nombre + ' ' + (c.nombre_contacto || '')).includes(q);
-  }).sort((a, b) => String(a.fecha_vencimiento).localeCompare(String(b.fecha_vencimiento)));
+  }).sort((a, b) => String(cobroDe(a).venc).localeCompare(String(cobroDe(b).venc)));
 }
 
 // §4.3: WhatsApp Web siempre en pestaña externa dedicada; Escritorio sin redirecciones asíncronas y respetando el largo de URL.
@@ -145,10 +147,10 @@ ACC['wa-dl-mac'] = () => { descargarAsistenteMac(); toast('Asistente macOS desca
 let _waBatchTimer = null;
 VISTAS.notificaciones = () => {
   const rama = F('rama', 'venc'), tipo = F('notTipo', 'PREVENTIVO'), hoy = getTodayISO();
-  const vig = polVisibles().filter(p => calcularCicloVida(p, hoy).estado === 'Vigente');
-  const vHoy = vig.filter(p => viernesPrevio(p.fecha_vencimiento) === hoy).length;
-  const gHoy = vig.filter(p => viernesPrevio(p.fecha_limite_pago || addBusinessDaysISO(p.fecha_vencimiento, 10)) === hoy).length;
-  const cHoy = polVisibles().filter(p => !p.cancelada_manual && !esPolizaDeduccion(p) && diffDaysISO(p.fecha_vencimiento, hoy) === 31).length;
+  const vig = polVisibles().filter(p => calcularCicloVida(p, hoy).estado === 'Vigente' && !cobroDe(p).cubierto);
+  const vHoy = vig.filter(p => viernesPrevio(cobroDe(p).venc) === hoy).length;
+  const gHoy = vig.filter(p => viernesPrevio(cobroDe(p).limite) === hoy).length;
+  const cHoy = polVisibles().filter(p => !p.cancelada_manual && !esPolizaDeduccion(p) && !cobroDe(p).cubierto && diffDaysISO(cobroDe(p).venc, hoy) === 31).length;
   const stTest = getSessionTest();
 
   const tabs = [['venc', '1. Pólizas en vencimiento'], ['com', '2. Comunicados generales (✨ IA)'], ['cumple', '3. Cumpleaños (✨ IA)'], ['log', '4. Bitácora de envíos']].map(([id, n]) => `<button data-act="rama" data-t="${id}" class="px-3.5 py-2 rounded-xl text-xs font-extrabold ${rama === id ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-700 border border-slate-300'}">${n}</button>`).join('');
@@ -156,14 +158,14 @@ VISTAS.notificaciones = () => {
   if (rama === 'venc') {
     const lista = aplicarOrden('notif', polizasEtapa(tipo), {
       poliza: p => p.numero_poliza, cliente: p => clienteDe(p).nombre || '', tel: p => clienteDe(p).telefono || '', mail: p => clienteDe(p).correo || '',
-      ver: p => contactoOk(clienteDe(p)) ? 1 : 0, venc: p => p.fecha_vencimiento || ''
+      ver: p => contactoOk(clienteDe(p)) ? 1 : 0, venc: p => cobroDe(p).venc || ''
     });
     const pg = paginar('notif', lista, 50), sel = ui.notifSel.size;
     const verificadasLista = lista.filter(p => contactoOk(clienteDe(p)));
     const allChecked = verificadasLista.length > 0 && verificadasLista.every(p => ui.notifSel.has(p.id));
     const samplePol = lista.find(p => ui.notifSel.has(p.id)) || lista[0];
     const sampleCli = samplePol ? clienteDe(samplePol) : { nombre: 'Asegurado Ejemplo' };
-    const sampleMsg = samplePol ? mensajeConsolidado(sampleCli, [samplePol], tipo) : '';
+    const sampleMsg = samplePol && cobroListo() ? mensajeConsolidado(sampleCli, [samplePol], tipo) : '';
 
     cuerpo = `<div class="bg-white rounded-2xl border border-slate-200 shadow-sm">
       <div class="p-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100">
@@ -187,7 +189,7 @@ VISTAS.notificaciones = () => {
           <td class="px-3 py-2.5"><input data-act-change="not-cli-tel" data-cid="${c.id || ''}" value="${escapeHtml(c.telefono || '')}" placeholder="88888888" class="w-28 px-2 py-1 rounded-lg border border-slate-300 bg-white text-xs font-mono"></td>
           <td class="px-3 py-2.5"><input data-act-change="not-cli-mail" data-cid="${c.id || ''}" value="${escapeHtml(c.correo || '')}" placeholder="correo@dominio.cr" class="w-44 px-2 py-1 rounded-lg border border-slate-300 bg-white text-xs"></td>
           <td class="px-3 py-2.5 text-center"><input type="checkbox" data-act="not-cli-verif" data-cid="${c.id || ''}" ${contactoOk(c) ? 'checked' : ''} class="w-4 h-4 accent-emerald-600"></td>
-          <td class="px-3 py-2.5 font-mono text-[11px]">${fmtFecha(p.fecha_vencimiento)}<div class="mt-0.5"><label class="inline-flex items-center gap-1 font-sans text-[10px] font-bold"><input type="checkbox" data-act="pol-en" data-id="${p.id}" ${p.idioma_en ? 'checked' : ''}> EN</label></div></td>
+          <td class="px-3 py-2.5 font-mono text-[11px]">${fmtFecha(cobroDe(p).venc)}<div class="mt-0.5"><label class="inline-flex items-center gap-1 font-sans text-[10px] font-bold"><input type="checkbox" data-act="pol-en" data-id="${p.id}" ${p.idioma_en ? 'checked' : ''}> EN</label></div></td>
         </tr>`;
       }).join('') || '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">No hay pólizas en esta etapa.</td></tr>'}</tbody></table></div>${pg.nav}</div>`;
   } else if (rama === 'com') {
@@ -395,11 +397,12 @@ ACC['wa-batch-stop'] = () => { clearInterval(_waBatchTimer); if (ui.despachoCola
 ACC['wa-reiniciar'] = () => { const c = ui.despachoCola; if (!c) return; clearInterval(_waBatchTimer); c.activo = false; c.enviados = new Set(); waColaGuardar(c); pintarDespacho(); };
 
 ACC['not-enviar'] = el => {
+  exigirCobroListo();
   const tipo = F('notTipo', 'PREVENTIVO'), canal = el.dataset.c; if (!ui.notifSel.size) throw new Error('Selecciona al menos una póliza con contacto verificado (🛡️).');
   const porCli = new Map();
   [...ui.notifSel].forEach(id => {
     const p = S.polizas.find(x => x.id === id);
-    if (p && contactoOk(clienteDe(p))) { if (!porCli.has(p.cliente_id)) porCli.set(p.cliente_id, []); porCli.get(p.cliente_id).push(p); }
+    if (p && contactoOk(clienteDe(p)) && !cobroDe(p).cubierto) { if (!porCli.has(p.cliente_id)) porCli.set(p.cliente_id, []); porCli.get(p.cliente_id).push(p); }
   });
   if (!porCli.size) throw new Error('Solo se envían mensajes a asegurados con contacto 🛡️ verificado.');
   const tarjetas = [...porCli.entries()].map(([cid, pols]) => {
@@ -424,19 +427,20 @@ ACC['com-enviar'] = el => {
   modalDespacho(tarjetas.slice(0, 100), canal, 'COMUNICADO');
 };
 ACC['not-resumen'] = () => {
-  const hoy = getTodayISO(), vig = polVisibles().filter(p => calcularCicloVida(p).estado === 'Vigente');
-  const v = vig.filter(p => viernesPrevio(p.fecha_vencimiento) === hoy);
-  const g = vig.filter(p => viernesPrevio(p.fecha_limite_pago || addBusinessDaysISO(p.fecha_vencimiento, 10)) === hoy);
-  const canc = polVisibles().filter(p => !p.cancelada_manual && !esPolizaDeduccion(p) && diffDaysISO(p.fecha_vencimiento, hoy) === 31);
+  exigirCobroListo();
+  const hoy = getTodayISO(), vig = polVisibles().filter(p => calcularCicloVida(p).estado === 'Vigente' && !cobroDe(p).cubierto);
+  const v = vig.filter(p => viernesPrevio(cobroDe(p).venc) === hoy);
+  const g = vig.filter(p => viernesPrevio(cobroDe(p).limite) === hoy);
+  const canc = polVisibles().filter(p => !p.cancelada_manual && !esPolizaDeduccion(p) && !cobroDe(p).cubierto && diffDaysISO(cobroDe(p).venc, hoy) === 31);
   const cuerpo = [
     `Resumen consolidado matutino (7:00 a.m.) — ${fmtFecha(hoy)}`,
     `Intermediario: ${S.perfil.nombre}`,
     `\n1. PÓLIZAS CON VENCIMIENTO HOY (incluye regla viernes previo): ${v.length}`,
-    ...v.map(p => `• ${asegVisual(p.aseguradora_id).corto} ${p.numero_poliza} | ${clienteDe(p).nombre || ''} | Vence: ${fmtFecha(p.fecha_vencimiento)} | ${fmtMonto(p.prima_total, p.moneda)}`),
+    ...v.map(p => `• ${asegVisual(p.aseguradora_id).corto} ${p.numero_poliza} | ${clienteDe(p).nombre || ''} | Vence: ${fmtFecha(cobroDe(p).venc)} | ${fmtMonto(cobroDe(p).monto, p.moneda)}`),
     `\n2. PÓLIZAS EN ÚLTIMO DÍA DE FECHA LÍMITE HOY: ${g.length}`,
-    ...g.map(p => `• ${asegVisual(p.aseguradora_id).corto} ${p.numero_poliza} | ${clienteDe(p).nombre || ''} | Límite: ${fmtFecha(p.fecha_limite_pago || addBusinessDaysISO(p.fecha_vencimiento, 10))} | ${fmtMonto(p.prima_total, p.moneda)}`),
+    ...g.map(p => `• ${asegVisual(p.aseguradora_id).corto} ${p.numero_poliza} | ${clienteDe(p).nombre || ''} | Límite: ${fmtFecha(cobroDe(p).limite)} | ${fmtMonto(cobroDe(p).monto, p.moneda)}`),
     `\n3. PÓLIZAS QUE PASAN A CANCELACIÓN TOTAL (>30 DÍAS SIN PAGO): ${canc.length}`,
-    ...canc.map(p => `• ${asegVisual(p.aseguradora_id).corto} ${p.numero_poliza} | ${clienteDe(p).nombre || ''} | Venció: ${fmtFecha(p.fecha_vencimiento)}`)
+    ...canc.map(p => `• ${asegVisual(p.aseguradora_id).corto} ${p.numero_poliza} | ${clienteDe(p).nombre || ''} | Venció: ${fmtFecha(cobroDe(p).venc)}`)
   ].join('\n');
   const correoInter = String(S.perfil.correo || '').trim();
   abrirModal('Alerta Consolidada 7:00 a.m. — Exclusiva Correo Intermediario', `<div class="space-y-3 text-xs"><pre class="p-3 rounded-xl bg-slate-50 border border-slate-200 whitespace-pre-wrap font-sans">${escapeHtml(cuerpo)}</pre><div class="flex justify-end gap-2"><button data-act="cerrar-modal" class="px-4 py-2 rounded-xl border border-slate-300 font-semibold">Cerrar</button><a href="mailto:${encodeURIComponent(correoInter)}?subject=${encodeURIComponent('Resumen 7:00 a.m. SmartSeguro CR (' + fmtFecha(hoy) + ')')}&body=${encodeURIComponent(cuerpo)}" class="px-4 py-2 rounded-xl bg-emerald-700 text-white font-extrabold">Enviar al Correo del Intermediario (${escapeHtml(correoInter)})</a></div></div>`, 'max-w-2xl');

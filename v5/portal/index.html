@@ -68,13 +68,18 @@ async function cargar() {
     ? card(`<h2 class="font-extrabold">${esc(a.asegurado)}</h2><p class="text-xs text-slate-600 mt-1">Ya no tienes pólizas vigentes con este intermediario.</p>`)
     : bloque(a)).join('');
 }
+function notaCredito(r) {
+  if (r.cubierto) return '<div class="text-[10px] font-bold text-emerald-800">Cubierto por crédito a tu favor</div>';
+  if (!(Number(r.credito) > 0)) return '';
+  return `<div class="text-[10px] font-normal text-orange-800">recibo ${monto(r.monto_recibo, r.moneda)} − crédito ${monto(r.credito, r.moneda)}${r.estimado ? '<br>estimado, sujeto a confirmación del INS' : ''}</div>`;
+}
 function bloque(a) {
   const i = a.intermediario;
   const tel = i && i.telefono ? String(i.telefono).replace(/[^\d+]/g, '') : '';
   const contacto = i ? `<div class="text-xs text-slate-600 mt-2">Tu intermediario: <strong>${esc(i.nombre)}</strong>${tel ? ` · <a class="underline" href="tel:${esc(tel)}">${esc(i.telefono)}</a>` : ''}${i.correo ? ` · <a class="underline" href="mailto:${esc(i.correo)}">${esc(i.correo)}</a>` : ''}</div>` : '';
   const pol = a.polizas.map(p => `<tr class="border-t border-slate-100"><td class="py-2 pr-2 font-mono text-[11px]">${esc(p.numero)}</td><td class="py-2 pr-2">${esc(p.ramo || '')}${p.referencia ? `<div class="text-[10px] text-slate-500">${esc(p.referencia)}</div>` : ''}</td><td class="py-2 text-right whitespace-nowrap text-[11px]">${fecha(p.desde)} – ${fecha(p.hasta)}</td></tr>`).join('');
-  const pen = a.pendientes.map(r => `<tr class="border-t border-slate-100"><td class="py-2 pr-2 font-mono text-[11px]">${esc(r.poliza)}</td><td class="py-2 pr-2">Cuota ${esc(r.cuota ?? '')}</td><td class="py-2 pr-2 text-right font-bold">${monto(r.monto, r.moneda)}</td><td class="py-2 text-right whitespace-nowrap text-[11px] ${r.fecha_limite && r.fecha_limite < a.hoy ? 'text-rose-700 font-bold' : ''}">hasta ${fecha(r.fecha_limite)}</td></tr>`).join('');
-  const pag = a.pagados.map(r => `<tr class="border-t border-slate-100"><td class="py-2 pr-2 font-mono text-[11px]">${esc(r.poliza)}</td><td class="py-2 pr-2">Cuota ${esc(r.cuota ?? '')}</td><td class="py-2 pr-2 text-right">${monto(r.monto, r.moneda)}</td><td class="py-2 text-right whitespace-nowrap text-[11px]">pagado ${fecha(r.fecha_pago)}</td></tr>`).join('');
+  const pen = a.pendientes.map(r => `<tr class="border-t border-slate-100"><td class="py-2 pr-2 font-mono text-[11px]">${esc(r.poliza)}</td><td class="py-2 pr-2">Cuota ${esc(r.cuota ?? '')}</td><td class="py-2 pr-2 text-right font-bold">${monto(r.monto, r.moneda)}${notaCredito(r)}</td><td class="py-2 text-right whitespace-nowrap text-[11px] ${!r.cubierto && !r.deduccion && r.fecha_limite && r.fecha_limite < a.hoy ? 'text-rose-700 font-bold' : ''}">${r.cubierto ? 'no debes pagarlo' : r.deduccion ? 'se cobra por deducción' : 'hasta ' + fecha(r.fecha_limite)}</td></tr>`).join('');
+  const pag = a.pagados.map(r => `<tr class="border-t border-slate-100"><td class="py-2 pr-2 font-mono text-[11px]">${esc(r.poliza)}</td><td class="py-2 pr-2">Cuota ${esc(r.cuota ?? '')}</td><td class="py-2 pr-2 text-right">${monto(r.monto, r.moneda)}${Number(r.credito) > 0 ? `<div class="text-[10px] text-orange-800">crédito aplicado ${monto(r.credito, r.moneda)}</div>` : ''}</td><td class="py-2 text-right whitespace-nowrap text-[11px]">pagado ${fecha(r.fecha_pago)}</td></tr>`).join('');
   return card(`<h2 class="text-base font-extrabold">${esc(a.asegurado)}</h2><div class="text-[11px] text-slate-500">${esc(a.cedula_parcial)} · ${esc(a.sociedad || '')}</div>${contacto}
     <h3 class="mt-4 mb-1 text-xs font-extrabold uppercase text-slate-500">Mis pólizas vigentes</h3><table class="w-full text-xs">${pol}</table>
     <h3 class="mt-4 mb-1 text-xs font-extrabold uppercase text-slate-500">Próximos pagos</h3>${pen ? `<table class="w-full text-xs">${pen}</table>` : '<p class="text-xs text-slate-500">No tienes pagos pendientes registrados.</p>'}
