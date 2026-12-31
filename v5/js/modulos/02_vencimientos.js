@@ -73,7 +73,7 @@ ACC.cobro = el => {
   const esCancelada = life.code === 'CANCELADA';
   const co = cobroDe(p), des = desgloseCredito(co, p.moneda);
   const avisoCred = !cobroListo() ? 'No se ha podido leer el crédito de los recibos: confirme el monto antes de guardar.'
-    : [co.ajustado ? `La cuota anterior está cubierta por crédito: este pago se aplica a la del ${fmtFecha(co.venc)}.` : '', co.cubierto ? 'La cuota está cubierta por crédito: no hay nada que cobrar.' : des, co.otro ? `Hay crédito en el recibo del ${fmtFecha(co.otro.vigencia_desde)}.` : ''].filter(Boolean).join(' • ');
+    : [co.ajustado ? `La cuota anterior ya está pagada o cubierta: este pago se aplica a la del ${fmtFecha(co.venc)}.` : '', co.cubierto ? (co.pagado ? 'La cuota de este vencimiento ya está pagada: registrar otro pago podría duplicarlo.' : 'La cuota está cubierta por crédito: no hay nada que cobrar.') : des, co.otro ? `Hay crédito en el recibo del ${fmtFecha(co.otro.vigencia_desde)}.` : ''].filter(Boolean).join(' • ');
   abrirModal(`Registrar pago — ${p.numero_poliza} (Cartera: ${ownerNombre(p.owner_id)})`, `<form data-form="cobro" class="space-y-4"><input type="hidden" name="id" value="${p.id}">
     ${esCancelada ? `<div class="p-3 rounded-xl bg-rose-50 border border-rose-300 text-xs text-rose-900 space-y-2"><div class="font-extrabold">⚠️ Atención: Esta póliza figura como CANCELADA.</div><label class="flex items-center gap-2 font-bold"><input type="checkbox" name="reactivar_cancelada" required> Confirmo que la aseguradora autorizó rehabilitar / reactivar esta póliza.</label></div>` : ''}
     ${avisoCred ? `<div class="p-2.5 rounded-xl bg-orange-50 border border-orange-300 text-xs font-bold text-orange-950">${escapeHtml(avisoCred)}</div>` : ''}
@@ -87,7 +87,7 @@ ACC.cobro = el => {
 };
 FORMS.cobro = fd => conTarea('cobro', async () => {
   const p = S.polizas.find(x => x.id === fd.get('id')); const monto = roundMoney(fd.get('monto')); if (!(monto > 0)) throw new Error('Monto inválido.');
-  // Con la cuota anterior cubierta, el pago se aplica a la siguiente (así la base lo liga al recibo correcto).
+  // Con la cuota anterior pagada o cubierta, el pago se aplica a la siguiente (así la base lo liga al recibo correcto).
   const co = cobroDe(p), pv = co.ajustado && fd.get('solo_ajuste') !== 'on' ? { ...p, fecha_vencimiento: co.venc, fecha_limite_pago: co.limite } : p;
   const ap = await registrarPago(pv, {
     monto, fecha: fd.get('fecha'), referencia: String(fd.get('ref')).trim(), origen: 'EXTERNO',

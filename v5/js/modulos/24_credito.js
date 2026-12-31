@@ -9,19 +9,20 @@ const recPendiente = v => !['PAGADO', 'ANULADO'].includes(v.estado_cobro) && !v.
 const recCubierto = v => v.estado_efectivo === 'CUBIERTO_CREDITO';
 const recNeto = v => v.monto_neto ?? v.monto_confirmado ?? v.monto_esperado;
 
-// Cuota que hay que cobrar de una póliza. Si la del vencimiento está cubierta, pasa a la siguiente.
+// Cuota que hay que cobrar de una póliza. Si la del vencimiento ya está pagada o cubierta, pasa a la siguiente.
+// a30: las cargas iniciales traen cuotas pagadas cuya póliza no avanzó de fecha (cubierto = no hay nada que cobrar).
 function cobroDe(p) {
   const venc0 = p.fecha_vencimiento;
   const c = { venc: venc0, limite: p.fecha_limite_pago || (venc0 ? addBusinessDaysISO(venc0, 10) : null), monto: Number(p.prima_total || 0), bruto: Number(p.prima_total || 0),
-    credito: 0, situacion: null, cubierto: false, ajustado: false, recibo: null, otro: null };
+    credito: 0, situacion: null, cubierto: false, pagado: false, ajustado: false, recibo: null, otro: null };
   if (!venc0 || !cobroListo()) return c;
   const L = (ui.verif.porPol.get(p.id) || []).filter(v => (v.clase || 'ORDINARIO') === 'ORDINARIO' && v.moneda === p.moneda);
   const at = L.find(v => v.vigencia_desde === venc0);
   let r = at && recPendiente(at) ? at : null;
-  if (at && (recCubierto(at) || (at.estado_cobro === 'PAGADO' && L.some(v => recCubierto(v) && v.vigencia_desde <= venc0)))) {
+  if (at && (recCubierto(at) || at.estado_cobro === 'PAGADO')) {
     const sig = L.find(v => recPendiente(v) && !recCubierto(v) && v.vigencia_desde > venc0);
     if (sig) { r = sig; c.ajustado = true; c.venc = sig.vigencia_desde; c.limite = sig.limite_efectivo || sig.fecha_limite_pago || addBusinessDaysISO(sig.vigencia_desde, 10); }
-    else if (recCubierto(at)) c.cubierto = true;
+    else { c.cubierto = true; c.pagado = !recCubierto(at); }
   }
   if (r) {
     c.recibo = r;
@@ -35,7 +36,7 @@ function cobroDe(p) {
   return c;
 }
 function desgloseCredito(c, moneda) {
-  if (c.cubierto && cicloVidaBase(pol, hoy).code !== 'CONCLUIDA') return 'Cubierto por crédito';
+  if (c.cubierto) return c.pagado ? 'Cuota ya pagada' : 'Cubierto por crédito';
   if (c.situacion === 'REVISAR') return CRED_SIT.REVISAR;
   if (!(c.credito > 0)) return '';
   return `recibo ${fmtMonto(c.bruto, moneda)} − crédito ${fmtMonto(c.credito, moneda)}${c.situacion === 'ESTIMADO' ? ' • ' + CRED_SIT.ESTIMADO : ''}`;
@@ -56,7 +57,7 @@ let cicloCrudo = false; // al aplicar un cobro se usa la regla original, sin cr�
 calcularCicloVida = function (pol, hoy = getTodayISO()) {
   if (cicloCrudo || pol.cancelada_manual) return cicloVidaBase(pol, hoy);
   const c = cobroDe(pol);
-  if (c.cubierto && cicloVidaBase(pol, hoy).code !== 'CONCLUIDA') return { estado: 'Vigente', estatus: 'Cubierto por crédito', code: 'PAGADA', diasRestantes30: 30, diasParaVencer: 999, enVentana30Preventiva: false };
+  if (c.cubierto && cicloVidaBase(pol, hoy).code !== 'CONCLUIDA') return { estado: 'Vigente', estatus: c.pagado ? 'Pagada' : 'Cubierto por crédito', code: 'PAGADA', diasRestantes30: 30, diasParaVencer: 999, enVentana30Preventiva: false };
   return cicloVidaBase(c.ajustado ? { ...pol, fecha_vencimiento: c.venc, fecha_limite_pago: c.limite } : pol, hoy);
 };
 
