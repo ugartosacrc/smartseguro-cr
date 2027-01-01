@@ -99,6 +99,17 @@ function etiquetaEstadoRecibo(v) {
 // Celda del «recibo actual» de una póliza: insignia + estado efectivo (si la vista aún no cargó, la versión básica).
 function celdaReciboActual(p) {
   const r = reciboActual(p); if (!r) return '<span class="text-slate-400">Sin recibos</span>';
+  return celdaRecibo(p, r);
+}
+// a31: en Vencimientos se muestra el mismo recibo del que sale el monto (cobroDe), no el «actual».
+function celdaReciboCobro(p, c = cobroDe(p)) {
+  if (!cobroListo()) return '<span class="text-slate-400">Leyendo recibos…</span>';
+  const r = c.recibo || c.base;
+  const cuerpo = r ? celdaRecibo(p, r) : '<span class="text-slate-400">Sin recibo en esta fecha: monto de la póliza</span>';
+  const n = c.atrasadas;
+  return cuerpo + (n ? `<div class="text-[10px] font-bold text-rose-700">${n === 1 ? '1 cuota anterior sin pagar' : n + ' cuotas anteriores sin pagar'}</div>` : '');
+}
+function celdaRecibo(p, r) {
   const v = ui.verif.idx.get(r.id);
   const lugar = `<div class="text-[10px] text-slate-500 mt-0.5">Cuota ${r.numero_cuota} • ${fmtFecha(r.vigencia_desde)} → ${fmtFecha(r.vigencia_hasta)}</div>`;
   if (!v) {

@@ -43,11 +43,20 @@ function mensajeConsolidado(cli, pols, tipo) {
     VENCIDA: en ? `Hello ${destinatario}, from ${soc} we notify you that the final payment date has passed for your policy(ies)${refAseg}. ${firma} They can still be reinstated if paid within 30 days of the due date:` : `Estimado(a) ${destinatario}, de parte de ${soc} le notificamos que se superó la fecha límite de pago de su(s) póliza(s)${refAseg}. ${firma} Aún pueden rehabilitarse si se paga dentro de los 30 días posteriores al vencimiento:`,
     CANCELADA: en ? `Hello ${destinatario}, from ${soc} we notify you that the legal grace period has expired and the following policy(ies)${refAseg} are now CANCELLED due to non-payment. ${firma} Please contact us to issue a new policy:` : `Estimado(a) ${destinatario}, de parte de ${soc} le notificamos que venció el plazo legal y la(s) siguiente(s) póliza(s)${refAseg} se encuentra(n) CANCELADA(S) por falta de pago. ${firma} Contáctenos para emitir una póliza nueva:`
   };
-  const L = pols.map((p, i) => { const c = cobroDe(p), usd = p.moneda === 'USD' ? ` (${fmtMonto(c.monto * tcv, 'CRC')})` : '';
+  const linea = (p, i) => { const c = cobroDe(p), usd = p.moneda === 'USD' ? ` (${fmtMonto(c.monto * tcv, 'CRC')})` : '';
     const cred = c.credito > 0 ? (en ? ` (receipt ${fmtMonto(c.bruto, p.moneda)} − credit ${fmtMonto(c.credito, p.moneda)}${c.situacion === 'ESTIMADO' ? '; estimated, subject to INS confirmation' : ''})`
-      : ` (recibo ${fmtMonto(c.bruto, p.moneda)} − crédito ${fmtMonto(c.credito, p.moneda)}${c.situacion === 'ESTIMADO' ? '; estimado, sujeto a confirmación del INS' : ''})`) : ''; return en ? `${i + 1}) Policy: ${p.numero_poliza} (${asegNombre(p.aseguradora_id)}) | Amount: ${fmtMonto(c.monto, p.moneda)}${usd}${cred} | Due: ${fmtFecha(c.venc)} | Final payment date: ${fmtFecha(c.limite)}` : `${i + 1}) Póliza: ${p.numero_poliza} (${asegNombre(p.aseguradora_id)}) | Monto: ${fmtMonto(c.monto, p.moneda)}${usd}${cred} | Vencimiento: ${fmtFecha(c.venc)} | Último día para pagar: ${fmtFecha(c.limite)}`; }).join('\n');
+      : ` (recibo ${fmtMonto(c.bruto, p.moneda)} − crédito ${fmtMonto(c.credito, p.moneda)}${c.situacion === 'ESTIMADO' ? '; estimado, sujeto a confirmación del INS' : ''})`) : ''; return en ? `${i + 1}) Policy: ${p.numero_poliza} (${asegNombre(p.aseguradora_id)}) | Amount: ${fmtMonto(c.monto, p.moneda)}${usd}${cred} | Due: ${fmtFecha(c.venc)} | Final payment date: ${fmtFecha(c.limite)}` : `${i + 1}) Póliza: ${p.numero_poliza} (${asegNombre(p.aseguradora_id)}) | Monto: ${fmtMonto(c.monto, p.moneda)}${usd}${cred} | Vencimiento: ${fmtFecha(c.venc)} | Último día para pagar: ${fmtFecha(c.limite)}`; };
+  // a31: una póliza por Deducción no se cancela sola: su aviso de vencida no habla de rehabilitar en 30 días.
+  const ded = tipo === 'VENCIDA' ? pols.filter(esPolizaDeduccion) : [];
+  const resto = pols.filter(p => !ded.includes(p));
+  const txtDed = en ? `our records do not yet show the payroll deduction payment for the following policy(ies)${refAseg}. Please check your pay slip to confirm the deduction was applied; if it was not, contact us to bring your payments up to date:`
+    : `aún no registramos el pago por deducción de la(s) siguiente(s) póliza(s)${refAseg}. Le agradecemos revisar en su comprobante de salario que el rebajo se haya aplicado; si no se aplicó, contáctenos para ponerse al día:`;
+  const L = resto.map(linea).join('\n'), LD = ded.map((p, i) => linea(p, resto.length + i)).join('\n');
+  const cuerpo = !ded.length ? `${H[tipo]}\n\n${L}`
+    : resto.length ? `${H[tipo]}\n\n${L}\n\n${en ? 'Also, ' : 'Además, '}${txtDed}\n\n${LD}`
+    : `${en ? `Hello ${destinatario}, greetings from ${soc}. ${firma} We inform you that ` : `Estimado(a) ${destinatario}, le saludamos de ${soc}. ${firma} Le informamos que `}${txtDed}\n\n${LD}`;
   const bancos = tipo === 'CANCELADA' ? '' : [...new Set(pols.map(p => p.aseguradora_id))].map(a => bloqueMediosPago(a, dueno, en)).join('\n');
-  return `${H[tipo]}\n\n${L}\n${bancos}`;
+  return `${cuerpo}\n${bancos}`;
 }
 function polizasEtapa(tipo) {
   const hoy = getTodayISO(); const q = normalizeTextKey(F('notq'));

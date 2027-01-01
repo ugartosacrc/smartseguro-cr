@@ -57,7 +57,7 @@ VISTAS.vencimientos = () => {
               <td class="px-4 py-3 font-mono"><div>Vence: <strong>${fmtFecha(co.venc)}</strong></div><div class="text-[11px] text-slate-500">Último día pago: ${fmtFecha(co.limite)}</div></td>
               <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${BADGE[life.code]}">${life.estatus}</span>${fueraDeReporte ? `<div class="mt-1"><span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-900 border border-rose-300">⚠️ No está en la lista de vencimientos — Revisar</span></div>` : ''}</td>
               <td class="px-4 py-3 text-right tabular-nums">${htmlCobro(p, co)}${p.moneda === 'USD' ? `<span class="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-cyan-50 border border-cyan-200 text-[10px] font-bold text-cyan-900">${fmtMonto((co.cubierto ? 0 : co.monto) * tcv, 'CRC')}</span>` : ''}</td>
-              <td class="px-4 py-3 text-right text-[11px]">${celdaReciboActual(p)}</td>
+              <td class="px-4 py-3 text-right text-[11px]">${celdaReciboCobro(p, co)}</td>
               <td class="px-4 py-3 text-right whitespace-nowrap"><button data-act="cobro" data-id="${p.id}" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold">💳 Registrar pago</button></td>
             </tr>`;
           }).join('') : '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">No hay pólizas en este filtro.</td></tr>'}
