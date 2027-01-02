@@ -53,12 +53,12 @@ const EFEMERIDES_CR = [
 
   // Semana Santa (fechas que se mueven; feriados de ley)
   { id: 'jueves-santo', calc: y => _efDesdePascua(y, -3), tono: 'sobrio', fuente: 'OSCAR', feriado: true,
-    badge: '🍷 Jueves Santo • Reflexión y recogimiento',
+    nombre: 'Jueves Santo', badge: '🍷 Jueves Santo • Reflexión y recogimiento',
     bg: 'linear-gradient(110deg, #1e1b4b 0%, #2e1065 55%, #4c1d95 100%)',
     dibujo: `<path d="M450 34 H490 Q490 64 470 68 Q450 64 450 34 Z M470 68 V94 M452 98 H488" stroke="#e9d5ff" stroke-width="5"/><circle cx="470" cy="20" r="12" stroke="#fde68a" stroke-width="3" fill="#fde68a" fill-opacity=".25"/><path d="M470 14 V26 M464 20 H476" stroke="#fde68a" stroke-width="2"/><path d="M380 112 V86 M380 80 Q374 72 380 66 Q386 72 380 80 M540 112 V86 M540 80 Q534 72 540 66 Q546 72 540 80" stroke="#c4b5fd" stroke-width="3"/>` },
 
   { id: 'viernes-santo', calc: y => _efDesdePascua(y, -2), tono: 'sobrio', fuente: 'OSCAR', feriado: true,
-    badge: '✝️ Viernes Santo • Día de recogimiento',
+    nombre: 'Viernes Santo', badge: '✝️ Viernes Santo • Día de recogimiento',
     bg: EF_BG.sobrio,
     dibujo: `<path d="M416 112 Q470 78 524 112" stroke="#9ca3af" stroke-width="3"/><path d="M470 22 V92 M448 44 H492" stroke="#e5e7eb" stroke-width="7"/><path d="M372 112 L394 94 L416 112 M524 112 L546 96 L568 112" stroke="#6b7280" stroke-width="3"/>` },
 
@@ -375,5 +375,10 @@ function efemeridesDelAnio(year) {
 function efemerideDelDia(iso) {
   const y = Number(String(iso).slice(0, 4)), md = String(iso).slice(5, 10);
   const e = efemeridesDelAnio(y).find(x => x.md === md);
-  return e ? { id: e.id, tono: e.tono, badge: e.badge, bg: e.bg || EF_BG[e.tono], svg: EF_ESC(e.dibujo, e.tono === 'sobrio' ? '0.5' : '0.46') } : null;
+  if (!e) return null;
+  // Recordatorio del encabezado: fecha exacta (también en las que se mueven), icono y nombre.
+  const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const fecha = `${Number(md.slice(3))} de ${MES[Number(md.slice(0, 2)) - 1]}`;
+  const nombre = e.nombre || e.badge.split(' • ').slice(1).join(' • '), icono = e.badge.split(' ')[0];
+  return { id: e.id, tono: e.tono, badge: e.badge, fecha, nombre, icono, bg: e.bg || EF_BG[e.tono], svg: EF_ESC(e.dibujo, e.tono === 'sobrio' ? '0.5' : '0.46') };
 }

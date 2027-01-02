@@ -263,12 +263,15 @@ function render() {
             : `<span class="text-[11px] font-extrabold text-white">${escapeHtml(rol() === 'AGENTE' ? S.perfil.nombre + ' (mi cartera)' : ownerNombre(S.perfil.agente_id))}</span>`}
         </div>` : ''}
       </div>
-      <div class="flex items-start justify-end xl:mr-40">
+      <div class="flex flex-wrap items-center lg:items-end lg:flex-col justify-between gap-1.5${thCR.nombre ? '' : ' xl:mr-40'}">
+        <div class="flex items-start order-2 lg:order-1 ml-auto">
         <button data-act="mi-seguridad" class="px-3 py-1.5 mr-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/25" title="Verificación en dos pasos (2FA)">🔐</button>
         <button data-act="salir" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow" title="Cerrar sesión de ${mayusHtml(S.perfil.nombre)}">Salir</button>
+        </div>
+        ${thCR.nombre ? `<div id="ss-efemeride" class="order-1 lg:order-2 flex items-center gap-2 max-w-[300px] px-2.5 py-1 rounded-xl bg-slate-950/60 border border-white/25 shadow" title="${escapeHtml(thCR.badge)}"><span class="text-xl leading-none" aria-hidden="true">${thCR.icono}</span><span class="leading-tight"><span class="block text-[10px] font-bold text-amber-200">${escapeHtml(thCR.fecha)}</span><span class="block text-xs font-extrabold text-white">${escapeHtml(thCR.nombre)}</span></span></div>` : ''}
       </div>
     </div>
-    <div class="hidden xl:block absolute right-4 bottom-1 z-10 text-[10px] font-bold text-amber-100/90 drop-shadow pointer-events-none">${escapeHtml(thCR.badge)}</div>
+    ${thCR.nombre ? '' : `<div class="hidden xl:block absolute right-4 bottom-1 z-10 text-[10px] font-bold text-amber-100/90 drop-shadow pointer-events-none">${escapeHtml(thCR.badge)}</div>`}
   </header>
   <div class="flex-1 max-w-[1600px] w-full mx-auto px-3 py-3 flex flex-col lg:flex-row gap-3 items-start">
     <aside id="left-sidebar-column" class="w-full lg:w-auto shrink-0">
