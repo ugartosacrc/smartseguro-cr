@@ -58,8 +58,8 @@ function secFichaDesdeEmision(r) {
     cuota: r.cuotas && r.cuotas.length ? r.cuotas[0].monto : null,
     vigencia_desde: r.vigencia_desde || null,
     vigencia_hasta: r.vigencia_hasta || null,
-    // Fecha efectiva del módulo = su emisión (marca la línea de tiempo); si falta, el inicio de la vigencia.
-    fecha_efectiva: r.fecha_emision || r.vigencia_desde || null,
+    // v3.41: fecha efectiva del módulo = inicio de su vigencia (la fecha impresa no es la emisión).
+    fecha_efectiva: r.vigencia_desde || null,
     producto: r.producto || null,
     monto_asegurado: r.tipo === 'RT' && r.rt ? (r.rt.montoAsegurado == null ? null : r.rt.montoAsegurado) : (montoDe(r.bien) ?? (r.viajero ? r.viajero.monto_asegurado : null) ?? null),
     coberturas, bienes

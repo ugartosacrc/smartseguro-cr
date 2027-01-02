@@ -98,7 +98,7 @@ function emiFormaPago(txt) {
 // --- Autos (a27): vehículo completo ---
 // Placa completa: «CL 00240438» → CL-240438; «PAR00RJG000» → RJG000.
 function emiPlaca(s) {
-  const c = String(s || '').toUpperCase().trim(), t = c.replace(/\s+/g, '');
+  const c = String(s || '').toUpperCase().trim().replace(/^0+(?=[A-Z])/, ''), t = c.replace(/\s+/g, '');
   const par = t.match(/^PAR0*([A-Z0-9]+)$/); if (par) return par[1];
   const m = c.match(/^([A-Z]{1,3})(?:[\s-]+0*|00+)(\d+)$/); if (m) return `${m[1]}-${m[2]}`;
   return t;

@@ -374,7 +374,7 @@ function bloqueExtraordinarios(p) {
   const btn = (!esAsist() || p.owner_id === S.perfil.agente_id) ? `<button data-act="extra-nuevo" data-id="${p.id}" class="px-3 py-1.5 rounded-lg bg-violet-700 text-white text-[11px] font-extrabold">+ Recibo extraordinario</button>` : '';
   const filas = l.map(v => `<tr><td class="px-2 py-1.5">${escapeHtml(secTipoExtra(v.tipo_extra))}${secSinDocumento(v) ? ' <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 text-[9px] font-bold" title="El INS aún no emitió el documento o no se ha leído">sin documento</span>' : ''}</td>
     <td class="px-2 py-1.5 font-mono">${fmtFecha(v.vigencia_desde)} → ${fmtFecha(v.vigencia_hasta)}</td><td class="px-2 py-1.5 text-right tabular-nums">${fmtMonto(v.monto_confirmado ?? v.monto_esperado ?? 0, v.moneda)}</td>
-    <td class="px-2 py-1.5">${etiquetaEstadoRecibo(v)}${v.estado_efectivo === 'EXTRA_PENDIENTE' && v.dias_pendiente_extra != null ? ` <span class="text-[10px] text-slate-500">${v.dias_pendiente_extra} día(s)</span>` : ''}</td>
+    <td class="px-2 py-1.5">${etiquetaEstadoRecibo(v)}${v.estado_efectivo === 'EXTRA_PENDIENTE' && !recHistImpago(v) && v.dias_pendiente_extra != null ? ` <span class="text-[10px] text-slate-500">${v.dias_pendiente_extra} día(s)</span>` : ''}</td>
     <td class="px-2 py-1.5 text-right">${!/^PAGADO/.test(v.estado_efectivo || '') && !v.pago_id && !esAsist() ? `<button data-act="extra-anular" data-id="${v.id}" data-pol="${p.id}" class="px-2 py-1 rounded-lg border border-slate-300 text-[10px] font-bold">Anular</button>` : ''}</td></tr>`).join('');
   return `<div><div class="flex items-center justify-between gap-2 mb-1.5"><div class="font-extrabold text-slate-800">🧩 Recibos extraordinarios (${l.length})</div>${btn}</div>
     ${l.length ? `<div class="border border-slate-200 rounded-xl overflow-hidden"><table class="w-full text-left text-[11px]"><thead class="bg-slate-800 text-white"><tr><th class="px-2 py-1.5">Tipo</th><th class="px-2 py-1.5">Vigencia</th><th class="px-2 py-1.5 text-right">Monto</th><th class="px-2 py-1.5">Estado</th><th class="px-2 py-1.5"></th></tr></thead><tbody class="divide-y divide-slate-100">${filas}</tbody></table></div>` : '<div class="text-[11px] text-slate-500">Esta póliza no tiene recibos extraordinarios (endosos con cobro, rehabilitaciones, liquidaciones de RT).</div>'}</div>`;
@@ -446,7 +446,7 @@ ACC['sec-pedir-poliza'] = el => {
 EST_REC_CLS.EXTRA_PENDIENTE = 'bg-violet-100 text-violet-900';
 (function () {
   const o = textoEstadoRecibo;
-  textoEstadoRecibo = function (v) { return v && v.estado_efectivo === 'EXTRA_PENDIENTE' ? `Extraordinario pendiente${v.tipo_extra ? ' (' + secTipoExtra(v.tipo_extra).toLowerCase() + ')' : ''}` : o(v); };
+  textoEstadoRecibo = function (v) { return v && v.estado_efectivo === 'EXTRA_PENDIENTE' && !recHistImpago(v) ? `Extraordinario pendiente${v.tipo_extra ? ' (' + secTipoExtra(v.tipo_extra).toLowerCase() + ')' : ''}` : o(v); };
   TAB_CAMPOS.push('n_extra_pendiente', 'm_extra_pendiente');
   const d = VISTAS.dashboard;
   VISTAS.dashboard = () => {

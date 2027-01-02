@@ -58,7 +58,7 @@ async function refrescarRecibosMemoria() {
 // ---------- Insignia y estado efectivo ----------
 const verifVe = v => (v && ui.verif.idx.get(v.id)) || v;
 function insigniaRecibo(v) {
-  if (!v) return '';
+  if (!v || recHistImpago(v)) return '';
   const asist = esAsist();
   if (v.insignia === 'COMPLETA') {
     const t = asist ? 'Vencimientos INS ✔ · Pago ✔ (cajero/manual/deducción)' : 'Vencimientos INS ✔ · Pago ✔ (cajero/manual/deducción) · Comisión INS ✔';
@@ -76,7 +76,11 @@ const EST_REC_CLS = {
   DEDUCCION_PENDIENTE: 'bg-cyan-100 text-cyan-900', PAGADO: 'bg-emerald-100 text-emerald-900', PAGADO_MANUAL: 'bg-teal-100 text-teal-900', PAGADO_INFERIDO: 'bg-sky-100 text-sky-900',
   HISTORICO: 'bg-slate-200 text-slate-700', CUBIERTO_CREDITO: 'bg-orange-100 text-orange-900', ANULADO: 'bg-slate-200 text-slate-500'
 };
+// v3.41: cuota de una vigencia anterior que el INS muestra con saldo. Visible en la ficha, sin avisos.
+const recHistImpago = v => !!(v && v.historico && !['PAGADO', 'ANULADO'].includes(v.estado_cobro));
+const TXT_HIST_IMPAGO = 'Sin pagar (vigencia anterior)';
 function textoEstadoRecibo(v) {
+  if (recHistImpago(v)) return TXT_HIST_IMPAGO;
   switch (v.estado_efectivo) {
     case 'PROGRAMADO': return 'Programado';
     case 'AL_COBRO': return 'Al cobro';
@@ -94,7 +98,7 @@ function textoEstadoRecibo(v) {
 }
 function etiquetaEstadoRecibo(v) {
   if (!v) return '';
-  return `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${EST_REC_CLS[v.estado_efectivo] || 'bg-slate-100 text-slate-700'}">${escapeHtml(textoEstadoRecibo(v))}</span>`;
+  return `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${recHistImpago(v) ? 'bg-slate-200 text-rose-800' : EST_REC_CLS[v.estado_efectivo] || 'bg-slate-100 text-slate-700'}">${escapeHtml(textoEstadoRecibo(v))}</span>`;
 }
 // Celda del «recibo actual» de una póliza: insignia + estado efectivo (si la vista aún no cargó, la versión básica).
 function celdaReciboActual(p) {

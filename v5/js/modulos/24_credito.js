@@ -33,7 +33,7 @@ function cobroDe(p) {
     c.situacion = r.credito_situacion || null;
   }
   // a31: cuotas anteriores a la que se cobra que siguen impagas. No se suman al monto; solo se advierten.
-  c.atrasadas = L.filter(v => recPendiente(v) && !recCubierto(v) && v.vigencia_desde < c.venc).length;
+  c.atrasadas = L.filter(v => (recPendiente(v) || recHistImpago(v)) && !recCubierto(v) && v.vigencia_desde < c.venc).length;
   // Crédito aplicado por la base a OTRO recibo pendiente (normalmente uno más antiguo): se advierte, no se resta aquí.
   c.otro = L.find(v => v !== c.recibo && recPendiente(v) && !recCubierto(v) && Number(v.credito_aplicado || 0) > 0) || null;
   return c;

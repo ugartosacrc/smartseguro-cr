@@ -40,6 +40,11 @@ function emiOwnerSugerido(r) {
   const p = getOwners().find(o => emiCedula(o.cedula) === r.agente.cedula);
   return p ? p.id : null;
 }
+// v3.41: la fecha impresa vale como emisión solo en el módulo 00 impreso a 30 días o menos del inicio de vigencia.
+function emiFechaEmisionValida(r) {
+  const n = String(r.numero_poliza || '');
+  return n.length === 16 && n.slice(-2) === '00' && r.fecha_emision && r.vigencia_desde && Math.abs(diffDaysISO(r.vigencia_desde, r.fecha_emision)) <= 30 ? r.fecha_emision : null;
+}
 // Bloqueos y advertencias que dependen de la base local (además de los avisos del lector).
 function emiRevision(E) {
   const r = E.r, claseOk = !!(r.datos_auto && r.datos_auto.clase_tarifaria);
@@ -50,7 +55,12 @@ function emiRevision(E) {
     const pe = S.polizas.find(p => p.id === E.polizaEsperada);
     if (pe && (!ex || ex.p.id !== pe.id)) bloqueos.push(`Este PDF es de la póliza ${r.numero_poliza || '—'}; la ficha abierta es la ${pe.numero_poliza}.`);
   }
-  if (ex && ex.caso === 'MODULO_MAYOR') bloqueos.push(`La póliza ya existe con el módulo ${ex.p.numero_poliza.slice(-2)} (${ex.p.numero_poliza}). El módulo nunca retrocede: este PDF es de una vigencia anterior.`);
+  const anterior = !!(ex && ex.caso === 'MODULO_MAYOR'); // a32: se registra como vigencia anterior, sin tocar la póliza vigente
+  if (anterior) {
+    if (!(r.desglose || []).some(x => x.monto > 0)) bloqueos.push('El documento no trae desglose de primas: no se pueden registrar sus recibos y pagos.');
+    if (r.moneda !== ex.p.moneda) bloqueos.push(`La moneda del documento (${r.moneda || '—'}) no es la de la póliza (${ex.p.moneda}).`);
+    advert.push(`La póliza está en el módulo ${ex.p.numero_poliza.slice(-2)}: este PDF se registra como vigencia anterior (recibos y pagos del módulo ${r.numero_poliza.slice(-2)}). No cambian la póliza vigente, el intermediario ni los contactos.`);
+  }
   const codSoc = String((S.sociedad || {}).codigo_interno_ins || '').trim();
   if (r.intermediario_codigo && codSoc && codSoc !== r.intermediario_codigo) bloqueos.push(`El PDF es del intermediario ${r.intermediario_codigo}; la sociedad activa tiene el código ${codSoc}.`);
   else if (r.intermediario_codigo && !codSoc) advert.push(`El PDF es del intermediario ${r.intermediario_codigo}; la sociedad activa no tiene código del INS registrado para compararlo.`);
@@ -63,17 +73,18 @@ function emiRevision(E) {
   if (!E.confirmado) bloqueos.push('Confirme la sociedad activa y el intermediario destino.');
   const cli = ex ? clienteDe(ex.p) : (E.owner ? S.clientes.find(c => c.owner_id === E.owner && c.cedula === r.asegurado.cedula) : null);
   if (ex && cli && cli.cedula && cli.cedula !== r.asegurado.cedula) advert.push(`El PDF trae el asegurado ${r.asegurado.cedula}; la póliza conserva a ${cli.cedula} (${cli.nombre}). Use «Ceder a otro asegurado» si corresponde.`);
-  if (ex && ex.p.referencia && r.referencia && refNorm(ex.p.referencia) !== refNorm(r.referencia)) advert.push(`La póliza tiene la referencia ${ex.p.referencia} y el PDF trae ${r.referencia}; ${r.tipo === 'AUT' ? 'si el documento es el más nuevo, se usa la del PDF y el cambio queda en el historial' : 'se conserva la de la póliza'}.`);
-  if (ex && ex.p.forma_pago && r.forma_pago && ex.p.forma_pago !== r.forma_pago) advert.push(`Cambia la forma de pago de ${ex.p.forma_pago} a ${r.forma_pago}: los recibos pendientes se rehacen desde hoy; los pagados no se tocan.`);
+  if (!anterior && ex && ex.p.referencia && r.referencia && refNorm(ex.p.referencia) !== refNorm(r.referencia)) advert.push(`La póliza tiene la referencia ${ex.p.referencia} y el PDF trae ${r.referencia}; ${r.tipo === 'AUT' ? 'si el documento es el más nuevo, se usa la del PDF y el cambio queda en el historial' : 'se conserva la de la póliza'}.`);
+  if (!anterior && ex && ex.p.forma_pago && r.forma_pago && ex.p.forma_pago !== r.forma_pago) advert.push(`Cambia la forma de pago de ${ex.p.forma_pago} a ${r.forma_pago}: los recibos pendientes se rehacen desde hoy; los pagados no se tocan.`);
   const conflictos = [];
-  if (ex) {
+  if (ex && !anterior) {
     const p = ex.p;
     if (p.vigencia_contrato_origen === 'USUARIO' && (p.vigencia_contrato_desde !== r.vigencia_desde || p.vigencia_contrato_hasta !== r.vigencia_hasta))
       conflictos.push(`Vigencia del contrato digitada: ${fmtFecha(p.vigencia_contrato_desde)} → ${fmtFecha(p.vigencia_contrato_hasta)}; PDF: ${fmtFecha(r.vigencia_desde)} → ${fmtFecha(r.vigencia_hasta)}.`);
-    if (p.fecha_emision_origen === 'USUARIO' && r.fecha_emision && p.fecha_emision !== r.fecha_emision)
-      conflictos.push(`Fecha de emisión digitada: ${fmtFecha(p.fecha_emision)}; PDF: ${fmtFecha(r.fecha_emision)}.`);
+    const femi = emiFechaEmisionValida(r);
+    if (p.fecha_emision_origen === 'USUARIO' && femi && p.fecha_emision !== femi)
+      conflictos.push(`Fecha de emisión digitada: ${fmtFecha(p.fecha_emision)}; PDF: ${fmtFecha(femi)}.`);
   }
-  return { bloqueos, advert, ex, cli, pr, conflictos };
+  return { bloqueos, advert, ex, cli, pr, conflictos, anterior };
 }
 
 ACC['emi-abrir'] = el => {
@@ -125,7 +136,7 @@ function modalEmision() {
   const estado = !ex ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-extrabold">Póliza nueva</span>'
     : ex.caso === 'MISMA' ? `<span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 font-extrabold">Póliza existente: se actualiza</span>`
     : ex.caso === 'RENOMBRA' ? `<span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900 font-extrabold">Existe como ${escapeHtml(ex.p.numero_poliza)}: pasa al módulo ${escapeHtml(r.numero_poliza.slice(-2))}</span>`
-    : `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-900 font-extrabold">Módulo anterior: no se registra</span>`;
+    : `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-950 font-extrabold">Vigencia anterior: módulo ${escapeHtml(r.numero_poliza.slice(-2))}</span>`;
   const cliNuevo = !R.cli;
   const a = r.asegurado;
   const fila = (k, v) => `<div><span class="text-slate-500">${k}:</span> <strong>${v}</strong></div>`;
@@ -142,18 +153,18 @@ function modalEmision() {
       <div class="font-extrabold text-emerald-950">Destino</div>
       <div>Sociedad activa: <strong>${mayusHtml((S.sociedad || {}).nombre || '—')}</strong></div>
       ${ownerHtml}${!ex ? `<p class="text-[11px] text-slate-600 -mt-1">${sug}</p>` : ''}
-      ${verificada
+      ${R.anterior ? '' : verificada
         ? `<div class="p-2 rounded-lg bg-white border border-slate-200">Producto 🔒 <strong>${escapeHtml(lineaNombre(ex.p.linea_id))}</strong> (póliza verificada: no cambia)</div>`
         : selectCampo('emi_linea', 'Producto / línea SUGESE', [['', '— Sin producto (queda provisional) —'], ...lineas.map(l => [l.id, `${l.ramo} — ${l.nombre}${l.symb ? ' [' + l.symb + ']' : ''}`])], E.linea, false, 'data-act-change="emi-campo"')}
       <label class="flex items-start gap-2 font-bold text-emerald-950"><input type="checkbox" name="emi_conf" data-act-change="emi-campo" ${E.confirmado ? 'checked' : ''}> Confirmo la sociedad activa y el intermediario destino.</label>
     </div>
     <div class="p-3 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
-      <div class="sm:col-span-2 font-extrabold text-slate-800">Lo que se registra ${cliNuevo ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px]">Asegurado nuevo</span>' : '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px]">Asegurado existente: solo se completan datos vacíos</span>'}</div>
+      <div class="sm:col-span-2 font-extrabold text-slate-800">Lo que se registra ${R.anterior ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px]">Vigencia anterior: el asegurado no se modifica</span>' : cliNuevo ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px]">Asegurado nuevo</span>' : '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px]">Asegurado existente: solo se completan datos vacíos</span>'}</div>
       ${fila('Asegurado', `${mayusHtml(a.nombre)} (<span class="font-mono">${escapeHtml(a.cedula)}</span>)`)}
       ${fila('Teléfonos', escapeHtml(a.telefonos.join(', ') || '—'))}
       ${fila('Correo', escapeHtml(a.correo || '—'))}
       ${fila('Dirección', mayusHtml(a.direccion || '—'))}
-      ${fila('Emisión', fmtFecha(r.fecha_emision) || '—')}
+      ${fila('Fecha impresa', fmtFecha(r.fecha_emision) || '—')}
       ${fila('Vigencia del contrato', `<span class="font-mono">${fmtFecha(r.vigencia_desde)} → ${fmtFecha(r.vigencia_hasta)}</span>`)}
       ${fila('Forma de pago', `${escapeHtml(r.forma_pago || '—')}${r.forma_pago_texto && emiNorm(r.forma_pago_texto) !== emiNorm(r.forma_pago || '') ? ` <span class="text-slate-500">(INS: ${escapeHtml(r.forma_pago_texto)})</span>` : ''}`)}
       ${fila('Moneda', escapeHtml(r.moneda || '—'))}
@@ -166,7 +177,7 @@ function modalEmision() {
     ${R.conflictos.length ? `<div class="p-2.5 rounded-xl bg-violet-50 border border-violet-300 text-violet-950 space-y-1"><div class="font-extrabold">Datos digitados por un usuario que el PDF contradice</div>${R.conflictos.map(t => `<div>• ${escapeHtml(t)}</div>`).join('')}<label class="flex items-center gap-2 font-bold"><input type="checkbox" name="emi_reempl" data-act-change="emi-campo" ${E.reemplazar ? 'checked' : ''}> Reemplazar con lo del PDF (si no, se conserva lo digitado)</label></div>` : ''}
     <details><summary class="cursor-pointer font-bold text-slate-700">Bien asegurado y coberturas (${r.coberturas.length})</summary><div class="mt-2 space-y-2">${emiTablaPares(r.bien)}${emiTablaCoberturas(r.coberturas, r.moneda)}</div></details>
     <details><summary class="cursor-pointer font-bold text-slate-700">Desglose de cuotas (${(r.desglose || r.cuotas).length})</summary><div class="mt-2">${emiTablaCuotas(r.desglose || r.cuotas, r.moneda)}</div></details>
-    <div class="flex justify-end gap-2 pt-2"><button type="button" data-act="cerrar-modal" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold">Salir sin cambios</button><button type="button" data-act="emi-abrir" ${E.polizaEsperada ? `data-poliza="${E.polizaEsperada}"` : ''} class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold">Elegir otro PDF</button><button ${R.bloqueos.length || ocupado('emision') ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold disabled:opacity-40">Registrar emisión</button></div>
+    <div class="flex justify-end gap-2 pt-2"><button type="button" data-act="cerrar-modal" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold">Salir sin cambios</button><button type="button" data-act="emi-abrir" ${E.polizaEsperada ? `data-poliza="${E.polizaEsperada}"` : ''} class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold">Elegir otro PDF</button><button ${R.bloqueos.length || ocupado('emision') ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold disabled:opacity-40">${R.anterior ? 'Registrar como vigencia anterior' : 'Registrar emisión'}</button></div>
   </form>`, 'max-w-3xl');
 }
 CAMBIOS['emi-campo'] = el => {
@@ -197,16 +208,39 @@ function emiPayload(E) {
 FORMS['emision'] = () => conTarea('emision', async () => {
   const E = ui.emi; if (!E || !E.r) throw new Error('Elija primero el PDF.');
   const R = emiRevision(E); if (R.bloqueos.length) throw new Error(R.bloqueos[0]);
-  const res = await q(sb.rpc('registrar_emision_pdf', { p: emiPayload(E) }));
+  const res = await q(sb.rpc(R.anterior ? 'registrar_vigencia_anterior' : 'registrar_emision_pdf', { p: emiPayload(E) }));
   await cargarDatos();
   try { invalidarVerificacion(); await cargarVerificacion(); } catch (_) {}
   ui.emiCache.delete(res.poliza_id);
+  if (ui.secVers) ui.secVers.delete(res.poliza_id);
   ui.emi = null;
   modalResultadoEmision(res);
 });
 TAREA_ETQ.emision = 'Registrando la emisión';
 
+// v3.41: el próximo pago queda en la primera cuota sin pagar del contrato; si no calza con el INS, no se mueve.
+function emiProximoPago(x) {
+  if (!x) return '';
+  if (x.caso === 'SIN_CALCE') return `<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 font-bold">⚠️ Próximo pago sin cambio (${fmtFecha(x.actual)}): la cuota del ${fmtFecha(x.recibo)} no calza con los saldos del INS. Revise las cuotas en la ficha.</div>`;
+  if (x.caso === 'MOVIDA') return `<div>Próximo pago: <strong>${fmtFecha(x.antes) || '—'} → ${fmtFecha(x.ahora)}</strong></div>`;
+  if (x.caso === 'IGUAL') return `<div>Próximo pago: <strong>${fmtFecha(x.ahora)}</strong> (sin cambio)</div>`;
+  return `<div>Próximo pago sin cambio (${fmtFecha(x.actual) || '—'}): no hay recibos de esta vigencia.</div>`;
+}
+function modalResultadoAnterior(res) {
+  const p = S.polizas.find(x => x.id === res.poliza_id), sin = res.cuotas_sin_recibo || [], av = res.avisos || [];
+  const n = (etq, v) => `<div>${etq}: <strong>${Number(v || 0)}</strong></div>`;
+  abrirModal('Vigencia anterior registrada', `<div class="space-y-3 text-xs">
+    <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 space-y-1">
+      <div class="font-extrabold">Póliza <span class="font-mono">${escapeHtml(p ? p.numero_poliza : '')}</span>: módulo ${escapeHtml(res.modulo || '')} registrado (el vigente sigue siendo ${escapeHtml(res.modulo_vigente || '')}).</div>
+      ${n('Recibos creados', res.recibos_creados)}${n('Pagos marcados', res.pagos_marcados)}${n('Endosos', res.endosos)}${n('Ya registrados', res.ya_registrados)}${n('Sin pagar', res.sin_pagar)}
+    </div>
+    ${sin.length ? `<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950"><div class="font-bold">Cuotas que se traslapan con otro recibo y no se registraron (${sin.length}):</div>${sin.map(c => `<div class="font-mono">${fmtFecha(c.fecha)} • ${fmtMonto(c.monto, p ? p.moneda : 'CRC')}</div>`).join('')}</div>` : ''}
+    ${av.length ? `<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950">${av.map(a => `<div>⚠️ ${escapeHtml(a.texto)}</div>`).join('')}</div>` : ''}
+    <div class="flex justify-end gap-2"><button data-act="emi-abrir" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold">Otro PDF</button>${p ? `<button data-act="pol-ficha" data-id="${p.id}" class="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-extrabold">Abrir ficha</button>` : ''}<button data-act="cerrar-modal" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold">Cerrar</button></div>
+  </div>`, 'max-w-xl');
+}
 function modalResultadoEmision(res) {
+  if (res.vigencia_anterior) return modalResultadoAnterior(res);
   const p = S.polizas.find(x => x.id === res.poliza_id);
   const sin = res.cuotas_sin_recibo || [], cons = res.conservados_usuario || [], av = res.avisos || [];
   abrirModal('Emisión registrada', `<div class="space-y-3 text-xs">
@@ -215,6 +249,7 @@ function modalResultadoEmision(res) {
       <div>Asegurado ${res.cliente_creado ? 'creado' : 'existente'}.</div>
       <div>Recibos ajustados con el desglose del INS: <strong>${Number(res.recibos_ajustados || 0)}</strong>${res.cuotas_ya_pagadas ? ` • cuotas ya pagadas (no se tocan): <strong>${res.cuotas_ya_pagadas}</strong>` : ''}</div>
     </div>
+    ${emiProximoPago(res.proximo_pago)}
     ${sin.length ? `<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950"><div class="font-bold">Cuotas del INS sin recibo con esa fecha (${sin.length}):</div>${sin.map(c => `<div class="font-mono">${fmtFecha(c.fecha)} • ${fmtMonto(c.monto, p ? p.moneda : 'CRC')}</div>`).join('')}<div class="mt-1">Revise la vigencia del contrato en la ficha.</div></div>` : ''}
     ${cons.length ? `<div class="p-2.5 rounded-xl bg-violet-50 border border-violet-300 text-violet-950"><div class="font-bold">Se conservó lo digitado por el usuario:</div>${cons.map(c => `<div>• ${escapeHtml(c.campo)}: ${escapeHtml(String(c.usuario))} (PDF: ${escapeHtml(String(c.pdf))})</div>`).join('')}</div>` : ''}
     ${av.length ? `<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950">${av.map(a => `<div>⚠️ ${escapeHtml(a.texto)}</div>`).join('')}</div>` : ''}
@@ -238,7 +273,12 @@ function bloqueEmisionFicha(p) {
   if (c === 'cargando') return '<div class="text-slate-500">Leyendo las emisiones…</div>';
   if (c.error) return `<div class="text-rose-700">No se pudieron leer las emisiones: ${escapeHtml(c.error)}</div>`;
   if (!c.length) return `<div class="space-y-2"><div class="text-slate-500">Esta póliza aún no tiene PDF de emisión registrado.</div>${btn}</div>`;
-  const u = c[0], d = u.datos || {};
+  // a32: el vigente es el documento del número (módulo) de la póliza, no el último cargado.
+  const u = c.find(x => x.numero_poliza === p.numero_poliza);
+  const otros = c.filter(x => x !== u).sort((a, b) => String(b.numero_poliza).localeCompare(String(a.numero_poliza)) || String(b.created_at).localeCompare(String(a.created_at)));
+  const otrosHtml = titulo => otros.length ? `<details ${u ? '' : 'open'}><summary class="cursor-pointer font-bold text-slate-700">${titulo} (${otros.length})</summary><ul class="mt-1 list-disc pl-4">${otros.map(x => `<li>Módulo ${escapeHtml(String(x.numero_poliza).length === 16 ? x.numero_poliza.slice(-2) : '—')} • ${escapeHtml(x.numero_poliza)} • cargado el ${fmtFecha(String(x.created_at).slice(0, 10))} • ${escapeHtml(x.archivo_nombre || '')}</li>`).join('')}</ul></details>` : '';
+  if (!u) return `<div class="space-y-2"><div class="text-slate-500">Aún no hay PDF del módulo vigente (${escapeHtml(String(p.numero_poliza).slice(-2))}).</div>${btn}${otrosHtml('Documentos de otros módulos')}</div>`;
+  const d = u.datos || {};
   return `<div class="space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2"><div><span class="font-extrabold">${escapeHtml(EMI_TIPO[u.tipo] || u.tipo)}</span> • ${escapeHtml(d.producto || '')}<div class="text-[11px] text-slate-500">Registrada el ${fmtFecha(String(u.created_at).slice(0, 10))} • ${escapeHtml(u.archivo_nombre || '')}${u.consecutivo ? ' • Consecutivo ' + escapeHtml(u.consecutivo) : ''}</div></div>${btn}</div>
     ${d.viajero ? `<div class="p-2 rounded-lg bg-slate-50 border border-slate-200">Plan <strong>${escapeHtml(d.viajero.plan || '—')}</strong> • Destino <strong>${mayusHtml(d.viajero.destino || '—')}</strong></div>` : ''}
@@ -246,6 +286,6 @@ function bloqueEmisionFicha(p) {
     <div><div class="font-extrabold text-slate-800 mb-1">Coberturas</div>${emiTablaCoberturas(d.coberturas, d.moneda || p.moneda)}</div>
     <div><div class="font-extrabold text-slate-800 mb-1">Desglose de cuotas del INS</div>${emiTablaCuotas(d.desglose || d.cuotas, d.moneda || p.moneda)}</div>
     ${(d.observaciones || []).length ? `<div><div class="font-extrabold text-slate-800 mb-1">Observaciones</div>${d.observaciones.map(o => `<div>${mayusHtml(o)}</div>`).join('')}</div>` : ''}
-    ${c.length > 1 ? `<details><summary class="cursor-pointer font-bold text-slate-700">Emisiones anteriores (${c.length - 1})</summary><ul class="mt-1 list-disc pl-4">${c.slice(1).map(x => `<li>${fmtFecha(String(x.created_at).slice(0, 10))} • ${escapeHtml(x.numero_poliza)} • ${escapeHtml(x.archivo_nombre || '')}</li>`).join('')}</ul></details>` : ''}
+    ${otrosHtml('Otros documentos')}
   </div>`;
 }

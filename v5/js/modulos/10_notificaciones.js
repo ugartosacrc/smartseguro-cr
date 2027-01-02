@@ -32,6 +32,8 @@ function bloqueMediosPago(aseg, dueno, en) {
   if (m.nota) L.push(m.nota); L.push(nota); return L.join('\n');
 }
 function mensajeConsolidado(cli, pols, tipo) {
+  pols = pols.filter(p => !esPolizaDeduccion(p)); // a32: las pólizas por Deducción no reciben avisos
+  if (!pols.length) return '';
   const soc = S.sociedad ? S.sociedad.nombre : 'SmartSeguro CR', tcv = tcVigente().venta, en = pols.some(p => p.idioma_en), dueno = S.idx.perf.get(pols[0].owner_id);
   const remInter = (dueno && dueno.nombre) || S.perfil.nombre || 'su Intermediario';
   const firma = en ? `Sent by ${remInter} (${soc}).` : `Mensaje de parte de ${remInter} (${soc}).`;
@@ -46,23 +48,15 @@ function mensajeConsolidado(cli, pols, tipo) {
   const linea = (p, i) => { const c = cobroDe(p), usd = p.moneda === 'USD' ? ` (${fmtMonto(c.monto * tcv, 'CRC')})` : '';
     const cred = c.credito > 0 ? (en ? ` (receipt ${fmtMonto(c.bruto, p.moneda)} − credit ${fmtMonto(c.credito, p.moneda)}${c.situacion === 'ESTIMADO' ? '; estimated, subject to INS confirmation' : ''})`
       : ` (recibo ${fmtMonto(c.bruto, p.moneda)} − crédito ${fmtMonto(c.credito, p.moneda)}${c.situacion === 'ESTIMADO' ? '; estimado, sujeto a confirmación del INS' : ''})`) : ''; return en ? `${i + 1}) Policy: ${p.numero_poliza} (${asegNombre(p.aseguradora_id)}) | Amount: ${fmtMonto(c.monto, p.moneda)}${usd}${cred} | Due: ${fmtFecha(c.venc)} | Final payment date: ${fmtFecha(c.limite)}` : `${i + 1}) Póliza: ${p.numero_poliza} (${asegNombre(p.aseguradora_id)}) | Monto: ${fmtMonto(c.monto, p.moneda)}${usd}${cred} | Vencimiento: ${fmtFecha(c.venc)} | Último día para pagar: ${fmtFecha(c.limite)}`; };
-  // a31: una póliza por Deducción no se cancela sola: su aviso de vencida no habla de rehabilitar en 30 días.
-  const ded = tipo === 'VENCIDA' ? pols.filter(esPolizaDeduccion) : [];
-  const resto = pols.filter(p => !ded.includes(p));
-  const txtDed = en ? `our records do not yet show the payroll deduction payment for the following policy(ies)${refAseg}. Please check your pay slip to confirm the deduction was applied; if it was not, contact us to bring your payments up to date:`
-    : `aún no registramos el pago por deducción de la(s) siguiente(s) póliza(s)${refAseg}. Le agradecemos revisar en su comprobante de salario que el rebajo se haya aplicado; si no se aplicó, contáctenos para ponerse al día:`;
-  const L = resto.map(linea).join('\n'), LD = ded.map((p, i) => linea(p, resto.length + i)).join('\n');
-  const cuerpo = !ded.length ? `${H[tipo]}\n\n${L}`
-    : resto.length ? `${H[tipo]}\n\n${L}\n\n${en ? 'Also, ' : 'Además, '}${txtDed}\n\n${LD}`
-    : `${en ? `Hello ${destinatario}, greetings from ${soc}. ${firma} We inform you that ` : `Estimado(a) ${destinatario}, le saludamos de ${soc}. ${firma} Le informamos que `}${txtDed}\n\n${LD}`;
+  const cuerpo = `${H[tipo]}\n\n${pols.map(linea).join('\n')}`;
   const bancos = tipo === 'CANCELADA' ? '' : [...new Set(pols.map(p => p.aseguradora_id))].map(a => bloqueMediosPago(a, dueno, en)).join('\n');
   return `${cuerpo}\n${bancos}`;
 }
-function polizasEtapa(tipo) {
+function polizasEtapa(tipo, deduccion = false) { // deduccion = true: las que se excluyen (para la nota)
   const hoy = getTodayISO(); const q = normalizeTextKey(F('notq'));
   return polVisibles().filter(p => {
     const l = calcularCicloVida(p, hoy);
-    if (l.code !== tipo) return false;
+    if (l.code !== tipo || esPolizaDeduccion(p) !== deduccion) return false;
     if (tipo === 'CANCELADA' && (p.cancelada_manual || diffDaysISO(cobroDe(p).venc, hoy) > 60)) return false;
     const c = clienteDe(p), nv = F('notVer', 'TODOS');
     if (nv === 'SI' && !contactoOk(c)) return false;
@@ -156,7 +150,7 @@ ACC['wa-dl-mac'] = () => { descargarAsistenteMac(); toast('Asistente macOS desca
 let _waBatchTimer = null;
 VISTAS.notificaciones = () => {
   const rama = F('rama', 'venc'), tipo = F('notTipo', 'PREVENTIVO'), hoy = getTodayISO();
-  const vig = polVisibles().filter(p => calcularCicloVida(p, hoy).estado === 'Vigente' && !cobroDe(p).cubierto);
+  const vig = polVisibles().filter(p => calcularCicloVida(p, hoy).estado === 'Vigente' && !cobroDe(p).cubierto && !esPolizaDeduccion(p));
   const vHoy = vig.filter(p => viernesPrevio(cobroDe(p).venc) === hoy).length;
   const gHoy = vig.filter(p => viernesPrevio(cobroDe(p).limite) === hoy).length;
   const cHoy = polVisibles().filter(p => !p.cancelada_manual && !esPolizaDeduccion(p) && !cobroDe(p).cubierto && diffDaysISO(cobroDe(p).venc, hoy) === 31).length;
@@ -170,6 +164,7 @@ VISTAS.notificaciones = () => {
       ver: p => contactoOk(clienteDe(p)) ? 1 : 0, venc: p => cobroDe(p).venc || ''
     });
     const pg = paginar('notif', lista, 50), sel = ui.notifSel.size;
+    const nDed = polizasEtapa(tipo, true).length;
     const verificadasLista = lista.filter(p => contactoOk(clienteDe(p)));
     const allChecked = verificadasLista.length > 0 && verificadasLista.every(p => ui.notifSel.has(p.id));
     const samplePol = lista.find(p => ui.notifSel.has(p.id)) || lista[0];
@@ -186,6 +181,7 @@ VISTAS.notificaciones = () => {
           <button data-act="not-enviar" data-c="Correo" class="px-3 py-2 rounded-xl bg-slate-800 text-white text-xs font-extrabold">✉️ Correo (${sel})</button>
         </div>
       </div>
+      ${nDed ? `<div class="px-3 py-2 bg-cyan-50 border-b border-cyan-200 text-[11px] font-bold text-cyan-950">ℹ️ ${nDed === 1 ? '1 póliza por Deducción no recibe avisos' : nDed + ' pólizas por Deducción no reciben avisos'} (siguen visibles en Vencimientos).</div>` : ''}
       ${sampleMsg ? `<div class="p-3 bg-slate-50 border-b border-slate-200 text-xs space-y-1"><div class="font-extrabold text-slate-700">👁️ Vista previa del mensaje — De parte del Intermediario (${escapeHtml(ownerNombre(samplePol.owner_id))}) • ${tipo === 'CANCELADA' ? 'Sin medios de pago por cancelación' : 'Incluye medios de pago completos'}:</div><pre class="p-2.5 rounded-lg bg-white border border-slate-200 text-[11px] whitespace-pre-wrap font-sans max-h-32 overflow-y-auto">${escapeHtml(sampleMsg)}</pre></div>` : ''}
       <div class="overflow-x-auto tabla-scroll"><table class="w-full text-left text-xs">${thSort('notif', [`<input type="checkbox" data-act="not-todos" ${allChecked ? 'checked' : ''} title="Seleccionar verificados">`, { k: 'poliza', l: 'Aseguradora / Póliza' }, { k: 'cliente', l: 'Asegurado / Contacto / Remitente' }, { k: 'tel', l: 'Teléfono (8 díg.)' }, { k: 'mail', l: 'Correo Electrónico' }, { k: 'ver', l: '🛡️ Contacto' }, { k: 'venc', l: 'Vencimiento / EN' }])}
       <tbody class="divide-y divide-slate-100">
@@ -409,9 +405,10 @@ ACC['not-enviar'] = el => {
   exigirCobroListo();
   const tipo = F('notTipo', 'PREVENTIVO'), canal = el.dataset.c; if (!ui.notifSel.size) throw new Error('Selecciona al menos una póliza con contacto verificado (🛡️).');
   const porCli = new Map();
+  if ([...ui.notifSel].every(id => esPolizaDeduccion(S.polizas.find(x => x.id === id)))) throw new Error('Las pólizas por Deducción no reciben avisos.');
   [...ui.notifSel].forEach(id => {
     const p = S.polizas.find(x => x.id === id);
-    if (p && contactoOk(clienteDe(p)) && !cobroDe(p).cubierto) { if (!porCli.has(p.cliente_id)) porCli.set(p.cliente_id, []); porCli.get(p.cliente_id).push(p); }
+    if (p && !esPolizaDeduccion(p) && contactoOk(clienteDe(p)) && !cobroDe(p).cubierto) { if (!porCli.has(p.cliente_id)) porCli.set(p.cliente_id, []); porCli.get(p.cliente_id).push(p); }
   });
   if (!porCli.size) throw new Error('Solo se envían mensajes a asegurados con contacto 🛡️ verificado.');
   const tarjetas = [...porCli.entries()].map(([cid, pols]) => {
@@ -437,7 +434,7 @@ ACC['com-enviar'] = el => {
 };
 ACC['not-resumen'] = () => {
   exigirCobroListo();
-  const hoy = getTodayISO(), vig = polVisibles().filter(p => calcularCicloVida(p).estado === 'Vigente' && !cobroDe(p).cubierto);
+  const hoy = getTodayISO(), vig = polVisibles().filter(p => calcularCicloVida(p).estado === 'Vigente' && !cobroDe(p).cubierto && !esPolizaDeduccion(p));
   const v = vig.filter(p => viernesPrevio(cobroDe(p).venc) === hoy);
   const g = vig.filter(p => viernesPrevio(cobroDe(p).limite) === hoy);
   const canc = polVisibles().filter(p => !p.cancelada_manual && !esPolizaDeduccion(p) && !cobroDe(p).cubierto && diffDaysISO(cobroDe(p).venc, hoy) === 31);

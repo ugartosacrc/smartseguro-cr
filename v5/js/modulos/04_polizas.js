@@ -105,7 +105,7 @@ function modalFichaPoliza(p) {
         <div><span class="text-slate-500">Último movimiento:</span> <strong>${escapeHtml(p.datos_rt.tipo_renov_abon || p.tipo_movimiento || '—')}</strong> • Cuota <strong>${escapeHtml(String(p.numero_cuota || p.datos_rt.cuota || ''))}</strong>${(!p.vigencia_contrato_desde && p.datos_rt.contrato_por_verificar !== false) ? ' <span class="px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-bold">Contrato por definir</span>' : ''}</div>
         ${p.datos_rt.ultimo_recibo_pagado ? `<div class="sm:col-span-2 text-slate-600">Según el PDF del INS, último recibo pagado: <strong class="font-mono">${fmtFecha(p.datos_rt.ultimo_recibo_pagado.desde)} → ${fmtFecha(p.datos_rt.ultimo_recibo_pagado.hasta)}</strong></div>` : ''}
       </div>` : '';
-  const bloqueCancel = p.cancelada_manual ? `<div class="p-2.5 rounded-xl bg-slate-100 border border-slate-300 text-[11px]"><strong>${escapeHtml(life.estatus)}</strong>${p.cancelacion_fecha ? ' el ' + fmtFecha(p.cancelacion_fecha) : ''}${p.cancelacion_por ? ' por ' + escapeHtml(ownerNombre(p.cancelacion_por)) : ''}${p.cancelacion_motivo ? ` — ${escapeHtml(p.cancelacion_motivo)}` : ''}</div>` : '';
+  const bloqueCancel = p.cancelada_manual ? `<div class="p-2.5 rounded-xl bg-slate-100 border border-slate-300 text-[11px]"><strong>${escapeHtml(life.estatus)}</strong>${p.cancelacion_fecha ? ' el ' + fmtFecha(p.cancelacion_fecha) : ''}${p.cancelacion_por ? ' por ' + escapeHtml(ownerNombre(p.cancelacion_por)) : ''}${notaCancelacion(p) ? ` — ${escapeHtml(notaCancelacion(p))}` : ''}</div>` : '';
   const bloqueDed = esPolizaDeduccion(p) ? `<div class="p-2.5 rounded-xl bg-cyan-50 border border-cyan-200 text-[11px] text-cyan-950 font-semibold">ℹ️ Póliza bajo modalidad <strong>Deducción</strong>: nunca se cancela automáticamente por atrasos; solo pasa a Cancelada (inactiva en históricos) bajo decisión explícita del usuario.</div>` : '';
   const pagosHtml = `<div>
         <div class="font-extrabold text-slate-800 mb-1.5">💳 Pagos registrados del asegurado (${recibosPol.length})</div>
@@ -122,7 +122,7 @@ function modalFichaPoliza(p) {
         <div class="sm:col-span-2 flex justify-end"><button data-act="cli-ficha" data-id="${c.id}" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-extrabold">Abrir ficha del asegurado</button></div>
       </div>` : '<div class="text-slate-400">La póliza no tiene asegurado vinculado.</div>';
   const historialHtml = `${bloqueCancel}
-      ${(p.historial_estado || []).length ? `<div><div class="font-extrabold text-slate-800 mb-1">Historial de estado (${p.historial_estado.length})</div><ul class="space-y-0.5 pl-4 list-disc text-[11px]">${p.historial_estado.slice().reverse().map(h => `<li>${fmtFecha(h.fecha)} • ${escapeHtml(h.accion)}${h.motivo ? ': ' + escapeHtml(h.motivo) : ''} • ${escapeHtml(h.usuario || '')}${bloqueDatosAnteriores(h.antes)}</li>`).join('')}</ul></div>` : '<div class="text-slate-400">Sin cambios de estado registrados.</div>'}
+      ${(p.historial_estado || []).length ? `<div><div class="font-extrabold text-slate-800 mb-1">Historial de estado (${p.historial_estado.length})</div><ul class="space-y-0.5 pl-4 list-disc text-[11px]">${p.historial_estado.slice().reverse().sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || ''))).map(h => `<li>${fmtFecha(h.fecha)} • ${escapeHtml(h.accion)}${h.motivo ? ': ' + escapeHtml(h.motivo) : ''} • ${escapeHtml(h.usuario || '')}${bloqueDatosAnteriores(h.antes)}</li>`).join('')}</ul></div>` : '<div class="text-slate-400">Sin cambios de estado registrados.</div>'}
       <div class="text-[11px] text-slate-500">El detalle de cada cambio está en Parámetros → Bitácora de actividad.</div>`;
   const botones = `<div class="flex flex-wrap justify-end gap-2">
         ${!p.verificado ? `<button data-act="pol-verificar" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold">✓ Verificar</button>` : (puedeDesbloquearPoliza(p) ? `<button data-act="pol-desbloquear" data-id="${p.id}" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold">🔓 Desbloquear</button>` : '')}
@@ -201,14 +201,17 @@ ACC['pol-cancelar'] = el => {
     ${campo('fecha', 'Fecha efectiva', { tipo: 'date', req: true, val: getTodayISO() })}
     ${campo('motivo', 'Observación', { req: true })}${modalBtns('Cancelar póliza')}</form>`, 'max-w-md');
 };
+// v3.41: cancelacion_motivo guarda solo el código; la observación del usuario va en cancelacion_nota.
+const CANCELACION_CODIGO = { SOLICITUD_CLIENTE: 'SOLICITUD_ASEGURADO', ASEGURADORA: 'SOLICITUD_ASEGURADORA' };
+function notaCancelacion(p) { return p.cancelacion_nota || (['FALTA_PAGO', 'SOLICITUD_ASEGURADO', 'SOLICITUD_ASEGURADORA'].includes(p.cancelacion_motivo) ? '' : p.cancelacion_motivo || ''); }
 FORMS['pol-estado'] = fd => conTarea('pol-estado', async () => {
   const p = S.polizas.find(x => x.id === fd.get('id')); if (!p) return;
   const cancelar = fd.get('accion') === 'CANCELAR';
   const lbl = cancelar ? (CANCELACION_TIPOS.find(x => x[0] === fd.get('estatus')) || [])[1] : 'Reactivada';
   const hist = (p.historial_estado || []).concat([{ fecha: cancelar ? fd.get('fecha') : getTodayISO(), accion: lbl, motivo: String(fd.get('motivo') || '').trim(), usuario: S.perfil.nombre, usuario_id: S.perfil.id }]);
   await actualizarPoliza(p.id, cancelar
-    ? { cancelada_manual: true, estatus_cancelacion: fd.get('estatus'), cancelacion_fecha: fd.get('fecha'), cancelacion_motivo: String(fd.get('motivo')).trim(), cancelacion_por: S.perfil.id, historial_estado: hist }
-    : { cancelada_manual: false, estatus_cancelacion: null, cancelacion_fecha: null, cancelacion_motivo: null, cancelacion_por: null, historial_estado: hist });
+    ? { cancelada_manual: true, estatus_cancelacion: fd.get('estatus'), cancelacion_fecha: fd.get('fecha'), cancelacion_motivo: CANCELACION_CODIGO[fd.get('estatus')] || null, cancelacion_nota: String(fd.get('motivo')).trim(), cancelacion_por: S.perfil.id, historial_estado: hist }
+    : { cancelada_manual: false, estatus_cancelacion: null, cancelacion_fecha: null, cancelacion_motivo: null, cancelacion_nota: null, cancelacion_por: null, historial_estado: hist });
   cerrarModal(); toast(cancelar ? `Póliza: ${lbl}.` : 'Póliza reactivada.', 'info');
 });
 ACC['pol-borrar'] = el => {
