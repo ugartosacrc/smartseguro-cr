@@ -79,6 +79,7 @@ const EST_REC_CLS = {
 // v3.41: cuota de una vigencia anterior que el INS muestra con saldo. Visible en la ficha, sin avisos.
 const recHistImpago = v => !!(v && v.historico && !['PAGADO', 'ANULADO'].includes(v.estado_cobro));
 const TXT_HIST_IMPAGO = 'Sin pagar (vigencia anterior)';
+const MOTIVO_ANULADO = { CANCELACION: 'Anulado por cancelación de la póliza', CANCELACION_DUPLICADO: 'Anulado: otro recibo ya cubre este período' };
 function textoEstadoRecibo(v) {
   if (recHistImpago(v)) return TXT_HIST_IMPAGO;
   switch (v.estado_efectivo) {
@@ -92,7 +93,7 @@ function textoEstadoRecibo(v) {
     case 'PAGADO_INFERIDO': return 'Pagado (inferido por comisión)';
     case 'HISTORICO': return 'Histórico';
     case 'CUBIERTO_CREDITO': return 'Cubierto por crédito';
-    case 'ANULADO': return 'Anulado';
+    case 'ANULADO': return MOTIVO_ANULADO[v.anulado_motivo] || 'Anulado';
     default: return String(v.estado_efectivo || '—');
   }
 }

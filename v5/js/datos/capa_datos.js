@@ -471,17 +471,30 @@ async function sincronizarTC(auto) {
   await q(sb.from('tipo_cambio_historial').insert([fila])); S.tc.unshift(fila); return fila;
 }
 
-async function registrarPago(pol, { monto, fecha, referencia, origen, reactivarCancelada = false, soloAjuste = false, nuevaPrima = null }) {
-  const ap = aplicarCobroAPoliza(pol, fecha, { reactivarCancelada, soloAjuste });
+// a33: cancelada según la base (v3.42). La «falta de pago» que calcula la app no cuenta: la base no la tiene registrada.
+const polCanceladaBD = p => !!(p && (p.cancelada_manual || p.estatus_cancelacion));
+// a33: la base liga el pago al primer recibo ordinario no anulado cuyo período contiene periodo_desde (fn_pago_a_recibo).
+function reciboQueRecibe(lista, fecha) {
+  return lista.filter(v => (v.clase || 'ORDINARIO') === 'ORDINARIO' && v.estado_cobro !== 'ANULADO' && fecha >= v.vigencia_desde && fecha < v.vigencia_hasta)
+    .sort((a, b) => String(a.vigencia_desde).localeCompare(String(b.vigencia_desde)))[0] || null;
+}
+// Pago del asegurado (prima) de una deuda en póliza cancelada: no mueve fechas ni reactiva.
+function cobroDeDeuda(pol, fecha, r) {
+  return { poliza: { ...pol }, snapshot: {}, tipoMovimiento: esTarifaEmision(pol, r.vigencia_desde) ? 'Emisión' : 'Renovación', periodo: { desde: r.vigencia_desde, hasta: r.vigencia_hasta }, deuda: true };
+}
+
+async function registrarPago(pol, { monto, fecha, referencia, origen, reactivarCancelada = false, soloAjuste = false, nuevaPrima = null, deudaRecibo = null }) {
+  const ap = deudaRecibo ? cobroDeDeuda(pol, fecha, deudaRecibo) : aplicarCobroAPoliza(pol, fecha, { reactivarCancelada, soloAjuste });
   const esAsist = S.perfil.rol === 'ASISTENTE';
   const idPago = uid();
   const est = esAsist ? { primaNeta: null, pctComision: null, comisionBruta: null, pctAdmin: null, comisionFinal: null } : comisionEstim(monto, pol);
   const payloadPago = {
     id: idPago, fecha_pago: fecha, monto, moneda: pol.moneda, referencia, origen,
-    tipo_movimiento: ap.tipoMovimiento, numero_cuota: pol.numero_cuota, snapshot_previo: ap.snapshot,
+    tipo_movimiento: ap.tipoMovimiento, numero_cuota: deudaRecibo ? deudaRecibo.numero_cuota : pol.numero_cuota, snapshot_previo: ap.snapshot,
     periodo_desde: ap.periodo ? ap.periodo.desde : null, periodo_hasta: ap.periodo ? ap.periodo.hasta : null
   };
-  const campos = {
+  // Sin campos la base deja la póliza como está (incluida la cancelación).
+  const campos = deudaRecibo ? {} : {
     fecha_vencimiento: ap.poliza.fecha_vencimiento,
     fecha_limite_pago: ap.poliza.fecha_limite_pago,
     vigencia_contrato_desde: ap.poliza.vigencia_contrato_desde,
@@ -500,7 +513,16 @@ async function registrarPago(pol, { monto, fecha, referencia, origen, reactivarC
     await actualizarPoliza(pol.id, { prima_total: nuevaPrima });
   }
   const i = S.polizas.findIndex(x => x.id === pol.id);
-  if (i >= 0) S.polizas[i] = { ...S.polizas[i], ...campos };
+  // a33: la base solo reactiva si el usuario lo pidió y el pago lleva período; si no, la póliza sigue cancelada.
+  if (i >= 0) {
+    const antes = S.polizas[i], nueva = { ...antes, ...campos };
+    if (polCanceladaBD(antes)) {
+      if (reactivarCancelada && !deudaRecibo && payloadPago.periodo_desde) Object.assign(nueva, { cancelada_manual: false, estatus_cancelacion: null, cancelacion_fecha: null, cancelacion_motivo: null, cancelacion_nota: null, cancelacion_por: null });
+      else nueva.cancelada_manual = antes.cancelada_manual;
+    }
+    S.polizas[i] = nueva;
+  }
+  ap.pagoId = pagoIdReal;
   S.refsAplicadas.add(referencia);
   S.refsPoliza.add(`${pol.id}|${referencia}`);
   if (ui.progreso && ui.progreso.total) progreso(ui.progreso.texto, Math.min(ui.progreso.hecho + 1, ui.progreso.total), ui.progreso.total);

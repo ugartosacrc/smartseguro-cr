@@ -187,18 +187,75 @@ FORMS['pol-ceder'] = fd => conTarea('pol-ceder', async () => {
   cerrarModal(); toast(creado ? 'Asegurado creado y verificado; póliza cedida.' : 'Póliza cedida al asegurado existente.');
 });
 ACC['pol-en'] = el => actualizarPoliza(el.dataset.id, { idioma_en: el.checked }).then(() => toast('Idioma de notificación actualizado a ' + (el.checked ? 'Inglés (EN)' : 'Español (ES)') + '.', 'info'));
-ACC['pol-cancelar'] = el => {
+// ---------- a33: qué pasa con los recibos al cancelar o reactivar (misma regla que la base v3.42) ----------
+const recOrd = v => (v.clase || 'ORDINARIO') === 'ORDINARIO';
+function montosPorMoneda(L) {
+  const t = {};
+  L.forEach(v => { t[v.moneda] = roundMoney((t[v.moneda] || 0) + Number(recNeto(v) || 0)); });
+  return Object.keys(t).map(m => fmtMonto(t[m], m)).join(' y ');
+}
+const cuantos = L => `<strong>${L.length}</strong> recibo${L.length === 1 ? '' : 's'}${L.length ? ` por <strong>${montosPorMoneda(L)}</strong>` : ''}`;
+function resumenCancelacion(p, fecha) {
+  const L = ui.verif.porPol.get(p.id) || [];
+  const anulable = v => ['PROGRAMADO', 'AL_COBRO', 'VENCIDO'].includes(v.estado_cobro) && !v.pago_id && v.estado_comision === 'NO_APLICA' && v.vigencia_desde > fecha && v.tipo_extra !== 'LIQUIDACION_RT';
+  const duplicado = v => recOrd(v) && L.some(x => x.estado_cobro === 'ANULADO' && x.anulado_motivo === 'CANCELACION' && recOrd(x) && x.vigencia_desde === v.vigencia_desde && x.vigencia_hasta === v.vigencia_hasta);
+  const quedan = L.filter(v => !['PAGADO', 'ANULADO'].includes(v.estado_cobro) && !v.historico && !anulable(v));
+  return {
+    anulados: L.filter(v => anulable(v) && !duplicado(v)),
+    deuda: quedan.filter(v => !recCubierto(v)),
+    cubiertos: quedan.filter(recCubierto),
+    pagadosDespues: L.filter(v => v.estado_cobro === 'PAGADO' && v.vigencia_desde > fecha)
+  };
+}
+function htmlResumenCancelacion(p, fecha) {
+  if (!fecha) return '<div class="text-slate-500">Indique la fecha efectiva para ver qué pasa con los recibos.</div>';
+  const r = resumenCancelacion(p, fecha);
+  return `<div class="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 space-y-1">
+    <div>Se anulan (inician después del ${fmtFecha(fecha)}): ${cuantos(r.anulados)}.</div>
+    <div>Quedan como deuda del asegurado: ${cuantos(r.deuda)}.</div>
+    ${r.cubiertos.length ? `<div>${r.cubiertos.length} recibo(s) sin pagar cubierto(s) por crédito: no se cobran.</div>` : ''}
+    ${r.pagadosDespues.length ? `<div class="font-bold text-rose-800">Revisar: ${cuantos(r.pagadosDespues)} ya pagado(s) con inicio posterior a la fecha. No se anulan.</div>` : ''}</div>`;
+}
+function recibosQueVuelven(p) {
+  const L = ui.verif.porPol.get(p.id) || [], ocupados = L.filter(v => v.estado_cobro !== 'ANULADO' && recOrd(v));
+  return L.filter(v => v.estado_cobro === 'ANULADO' && v.anulado_motivo === 'CANCELACION')
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || String(a.vigencia_desde).localeCompare(String(b.vigencia_desde)))
+    .filter(v => {
+      if (!recOrd(v)) return true;
+      if (ocupados.some(x => x.vigencia_desde < v.vigencia_hasta && x.vigencia_hasta > v.vigencia_desde)) return false;
+      ocupados.push(v); return true;
+    });
+}
+CAMBIOS['canc-fecha'] = el => {
+  const p = S.polizas.find(x => x.id === el.form.elements.id.value), caja = document.getElementById('canc-resumen');
+  if (p && caja) caja.innerHTML = htmlResumenCancelacion(p, el.value);
+};
+// Vuelve a leer la póliza, los recibos y el tablero sin recargar la página.
+async function refrescarTrasEstado(polizaId) {
+  const p = S.polizas.find(x => x.id === polizaId);
+  const filas = await q(sb.from('polizas').select('*').eq('id', polizaId));
+  if (p && filas && filas[0]) Object.assign(p, filas[0]);
+  await refrescarRecibosMemoria();
+  if (ui.devPol) ui.devPol.delete(polizaId);
+  for (let i = 0; i < 100 && ui.verif.cargando; i++) await new Promise(r => setTimeout(r, 100));
+  await cargarVerificacion();
+}
+ACC['pol-cancelar'] = async el => {
   const p = S.polizas.find(x => x.id === el.dataset.id); if (!p) return;
+  const ficha = ui.modal && /^Ficha de Póliza/.test(ui.modal.titulo || '') ? '<input type="hidden" name="ficha" value="1">' : '';
+  await refrescarVerif(); exigirCobroListo();
   if (p.cancelada_manual) {
-    abrirModal('Reactivar póliza', `<form data-form="pol-estado" class="space-y-3 text-xs"><input type="hidden" name="id" value="${p.id}"><input type="hidden" name="accion" value="REACTIVAR">
+    abrirModal('Reactivar póliza', `<form data-form="pol-estado" class="space-y-3 text-xs"><input type="hidden" name="id" value="${p.id}"><input type="hidden" name="accion" value="REACTIVAR">${ficha}
       <p>La póliza <strong class="font-mono">${escapeHtml(p.numero_poliza)}</strong> vuelve a su ciclo normal de cobro.</p>
+      <div class="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950">Vuelven los recibos que anuló la cancelación: ${cuantos(recibosQueVuelven(p))}.</div>
       ${campo('motivo', 'Motivo de la reactivación', { req: true })}${modalBtns('Reactivar')}</form>`, 'max-w-md');
     return;
   }
-  abrirModal('Cancelar póliza', `<form data-form="pol-estado" class="space-y-3 text-xs"><input type="hidden" name="id" value="${p.id}"><input type="hidden" name="accion" value="CANCELAR">
+  abrirModal('Cancelar póliza', `<form data-form="pol-estado" class="space-y-3 text-xs"><input type="hidden" name="id" value="${p.id}"><input type="hidden" name="accion" value="CANCELAR">${ficha}
     <p>La póliza <strong class="font-mono">${escapeHtml(p.numero_poliza)}</strong> queda inactiva en los históricos (nunca se borra). La cancelación por falta de pago es automática y no se registra aquí.</p>
     ${selectCampo('estatus', 'Motivo de la cancelación', CANCELACION_TIPOS, 'SOLICITUD_CLIENTE')}
-    ${campo('fecha', 'Fecha efectiva', { tipo: 'date', req: true, val: getTodayISO() })}
+    ${campo('fecha', 'Fecha efectiva', { tipo: 'date', req: true, val: getTodayISO(), extra: 'data-act-change="canc-fecha"' })}
+    <div id="canc-resumen">${htmlResumenCancelacion(p, getTodayISO())}</div>
     ${campo('motivo', 'Observación', { req: true })}${modalBtns('Cancelar póliza')}</form>`, 'max-w-md');
 };
 // v3.41: cancelacion_motivo guarda solo el código; la observación del usuario va en cancelacion_nota.
@@ -212,7 +269,11 @@ FORMS['pol-estado'] = fd => conTarea('pol-estado', async () => {
   await actualizarPoliza(p.id, cancelar
     ? { cancelada_manual: true, estatus_cancelacion: fd.get('estatus'), cancelacion_fecha: fd.get('fecha'), cancelacion_motivo: CANCELACION_CODIGO[fd.get('estatus')] || null, cancelacion_nota: String(fd.get('motivo')).trim(), cancelacion_por: S.perfil.id, historial_estado: hist }
     : { cancelada_manual: false, estatus_cancelacion: null, cancelacion_fecha: null, cancelacion_motivo: null, cancelacion_nota: null, cancelacion_por: null, historial_estado: hist });
-  cerrarModal(); toast(cancelar ? `Póliza: ${lbl}.` : 'Póliza reactivada.', 'info');
+  cerrarModal();
+  try { await refrescarTrasEstado(p.id); if (ui.verif.error) throw new Error(ui.verif.error); }
+  catch (_) { toast('El cambio se guardó, pero no se pudo actualizar la pantalla: recargue la página.', 'error'); return; }
+  if (fd.get('ficha')) modalFichaPoliza(p);
+  toast(cancelar ? `Póliza: ${lbl}.` : 'Póliza reactivada.', 'info');
 });
 ACC['pol-borrar'] = el => {
   const p = S.polizas.find(x => x.id === el.dataset.id); if (!p) return;

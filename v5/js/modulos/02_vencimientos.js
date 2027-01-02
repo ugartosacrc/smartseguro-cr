@@ -67,8 +67,66 @@ VISTAS.vencimientos = () => {
   </div>`;
 };
 
-ACC.cobro = el => {
+// ---------- a33: póliza cancelada → pagar una deuda (sigue cancelada) o reactivar, como opciones separadas ----------
+const deudasDe = p => (ui.verif.porPol.get(p.id) || []).filter(v => (v.clase || 'ORDINARIO') === 'ORDINARIO' && v.moneda === p.moneda && !['PAGADO', 'ANULADO'].includes(v.estado_cobro) && !v.pago_id && !recCubierto(v))
+  .sort((a, b) => String(a.vigencia_desde).localeCompare(String(b.vigencia_desde)));
+function modalCobroCancelada(p) {
+  const deudas = deudasDe(p), d0 = deudas[0];
+  const extras = (ui.verif.porPol.get(p.id) || []).filter(v => v.clase === 'EXTRAORDINARIO' && !['PAGADO', 'ANULADO'].includes(v.estado_cobro));
+  abrirModal(`Registrar pago — ${p.numero_poliza} (Cartera: ${ownerNombre(p.owner_id)})`, `<form data-form="cobro" class="space-y-4 text-xs"><input type="hidden" name="id" value="${p.id}">
+    <div class="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 font-extrabold">⚠️ Esta póliza está CANCELADA${p.cancelacion_fecha ? ' desde el ' + fmtFecha(p.cancelacion_fecha) : ''}.</div>
+    ${d0 ? `<div class="p-3 rounded-xl border border-slate-300 space-y-2"><label class="flex items-center gap-2 font-bold"><input type="radio" name="modo" value="DEUDA" checked data-act-change="cobro-modo"> Pago del asegurado (prima) de una deuda — la póliza sigue cancelada</label>
+      <select name="recibo_id" data-act-change="cobro-deuda" class="${INPUT}">${deudas.map(v => `<option value="${v.id}">Cuota ${escapeHtml(v.numero_cuota ?? '')} • ${fmtFecha(v.vigencia_desde)} → ${fmtFecha(v.vigencia_hasta)} • ${fmtMonto(recNeto(v) ?? 0, v.moneda)}${v.historico ? ' • vigencia anterior' : ''}</option>`).join('')}</select></div>`
+    : '<div class="text-slate-500">No hay recibos ordinarios pendientes como deuda.</div>'}
+    ${extras.length ? `<div class="text-slate-600">Hay ${extras.length} recibo(s) extraordinario(s) pendiente(s): regístrelos con «Marcar pago» en la ficha.</div>` : ''}
+    <div class="p-3 rounded-xl border border-amber-300 bg-amber-50 space-y-2"><label class="flex items-center gap-2 font-bold"><input type="radio" name="modo" value="REACTIVAR" data-act-change="cobro-modo"> Reactivar la póliza y registrar el pago</label>
+      <div>Vuelven los recibos que anuló la cancelación: ${cuantos(recibosQueVuelven(p))}.</div>
+      <label class="flex items-center gap-2"><input type="checkbox" name="reactivar_cancelada"> Confirmo que la aseguradora autorizó rehabilitar / reactivar esta póliza.</label></div>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      ${campo('monto', `Monto pagado (${p.moneda})`, { tipo: 'number', req: true, val: d0 ? recNeto(d0) : p.prima_total, extra: 'step="0.01"' })}
+      ${campo('fecha', 'Fecha efectiva de pago', { tipo: 'date', req: true, val: getTodayISO() })}
+      ${campo('ref', 'Canal / Referencia', { req: true, val: 'PAGO-EXTERNO-' + String(Date.now()).slice(-5) })}
+    </div>
+    ${modalBtns('Confirmar cobro')}</form>`);
+}
+function montoCobroCancelada(form) {
+  const el = form.elements, p = S.polizas.find(x => x.id === el.id.value); if (!p) return;
+  const modo = (form.querySelector('[name="modo"]:checked') || {}).value;
+  const r = modo === 'DEUDA' && deudasDe(p).find(v => v.id === el.recibo_id.value);
+  el.monto.value = r ? recNeto(r) : p.prima_total;
+}
+CAMBIOS['cobro-modo'] = el => montoCobroCancelada(el.form);
+CAMBIOS['cobro-deuda'] = el => montoCobroCancelada(el.form);
+// El pago ya quedó guardado: si falla la relectura se dice, para que no se registre dos veces.
+async function releerTrasPago(polizaId) {
+  try { await refrescarTrasEstado(polizaId); if (!ui.verif.error) return true; } catch (_) {}
+  toast('El pago se guardó, pero no se pudo actualizar la pantalla: recargue la página antes de registrar otro.', 'error'); return false;
+}
+async function cobrarCancelada(p, fd, monto) {
+  const modo = fd.get('modo'), fecha = fd.get('fecha'), comun = { monto, fecha, referencia: String(fd.get('ref')).trim(), origen: 'EXTERNO' };
+  if (modo === 'DEUDA') {
+    exigirCobroListo();
+    const r = deudasDe(p).find(v => v.id === fd.get('recibo_id'));
+    if (!r) throw new Error('Ese recibo ya no está pendiente. Cierre la ventana y vuelva a abrirla.');
+    const destino = reciboQueRecibe(ui.verif.porPol.get(p.id) || [], r.vigencia_desde);
+    if (!destino || destino.id !== r.id) throw new Error('El pago se ligaría a otro recibo porque los períodos se traslapan. Use «Marcar pago» en la ficha.');
+    const ap = await registrarPago(p, { ...comun, deudaRecibo: r });
+    cerrarModal(); if (!await releerTrasPago(p.id)) return;
+    const v = ui.verif.idx.get(r.id);
+    if (!v || v.pago_id !== ap.pagoId) { toast('El pago se guardó, pero no quedó ligado al recibo elegido. Revise la ficha antes de registrar otro.', 'error'); return; }
+    toast(`Pago registrado en el recibo del ${fmtFecha(r.vigencia_desde)}. La póliza sigue cancelada.`);
+    return;
+  }
+  if (modo !== 'REACTIVAR') throw new Error('Elija qué desea registrar.');
+  if (fd.get('reactivar_cancelada') !== 'on') throw new Error('Confirme que la aseguradora autorizó la reactivación.');
+  const ap = await registrarPago(p, { ...comun, reactivarCancelada: true });
+  cerrarModal(); if (!await releerTrasPago(p.id)) return;
+  toast(`Póliza reactivada y pago registrado (${ap.tipoMovimiento}). Nuevo vencimiento: ${fmtFecha(ap.poliza.fecha_vencimiento)}.`);
+}
+
+ACC.cobro = async el => {
   const p = S.polizas.find(x => x.id === el.dataset.id); if (!p) return;
+  if (polCanceladaBD(p)) { await refrescarVerif(); exigirCobroListo(); modalCobroCancelada(p); return; }
   const life = calcularCicloVida(p);
   const esCancelada = life.code === 'CANCELADA';
   const co = cobroDe(p), des = desgloseCredito(co, p.moneda);
@@ -87,6 +145,7 @@ ACC.cobro = el => {
 };
 FORMS.cobro = fd => conTarea('cobro', async () => {
   const p = S.polizas.find(x => x.id === fd.get('id')); const monto = roundMoney(fd.get('monto')); if (!(monto > 0)) throw new Error('Monto inválido.');
+  if (polCanceladaBD(p)) return cobrarCancelada(p, fd, monto);
   // Con la cuota anterior pagada o cubierta, el pago se aplica a la siguiente (así la base lo liga al recibo correcto).
   const co = cobroDe(p), pv = co.ajustado && fd.get('solo_ajuste') !== 'on' ? { ...p, fecha_vencimiento: co.venc, fecha_limite_pago: co.limite } : p;
   const ap = await registrarPago(pv, {
